@@ -108,6 +108,7 @@ That terminal is now the agent. When it picks up a card you watch its session th
 
 ## Good to know
 
+- If your Claude plan hits its usage limit, the board says so and waits. Unfinished cards go back to To do, and the agents carry on by themselves when the limit resets (or press **Try now**).
 - Everything is saved in `~/.softwarefactory`. Cards that were running when you stopped go back to To do.
 - The board only listens on your own machine (127.0.0.1) and needs the access token in its link.
 - `--help` lists the options (port, data folder, and more).

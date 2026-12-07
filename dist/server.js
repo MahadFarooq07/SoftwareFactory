@@ -142,7 +142,7 @@ export function startServer(opts) {
     };
     const snapshotMessage = () => {
         const s = factory.snapshot();
-        return { type: "snapshot", tasks: s.tasks.map(toCard), agents: s.agents, settings: s.settings, notice: s.notice };
+        return { type: "snapshot", tasks: s.tasks.map(toCard), agents: s.agents, settings: s.settings, notice: s.notice, limitUntil: s.limitUntil };
     };
     // Coalesce bursts of changes into one snapshot.
     let pending;
@@ -169,6 +169,9 @@ export function startServer(opts) {
                 return toCard(await factory.approve(msg.taskId));
             case "agentInvite":
                 return factory.agentInvite(msg.agentId);
+            case "resumeNow":
+                factory.resumeNow();
+                return { ok: true };
             case "message":
                 return factory.message(msg.taskId, msg.text);
             case "sendBack":

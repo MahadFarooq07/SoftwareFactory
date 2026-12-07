@@ -38,6 +38,8 @@ export interface RunResult {
   summary: string;
   sessionId?: string;
   costUsd?: number;
+  /** Set when the run stopped at the Claude usage limit: when it lifts (ms since epoch), if known. */
+  limitResetsAt?: number;
 }
 
 /** Something that can carry out a task: the real Claude Code CLI, or a fake in tests. */
@@ -73,6 +75,7 @@ interface StreamLine {
   is_error?: boolean;
   result?: string;
   total_cost_usd?: number;
+  rate_limit_info?: { status?: string; resetsAt?: number };
   message?: {
     content?: Array<{
       type: string;
@@ -108,7 +111,7 @@ export function clip(text: string, max = MAX_OUTPUT_CHARS): string {
 }
 
 /** Turn one stream-json line into log events, plus the final result if this is the last line. */
-export function parseStreamLine(raw: string): { events: RunEvent[]; result?: RunResult } {
+export function parseStreamLine(raw: string): { events: RunEvent[]; result?: RunResult; limitResetsAt?: number } {
   let line: StreamLine;
   try {
     line = JSON.parse(raw) as StreamLine;
@@ -131,6 +134,10 @@ export function parseStreamLine(raw: string): { events: RunEvent[]; result?: Run
       const text = clip(typeof block.content === "string" ? block.content : (block.content ?? []).map((c) => c.text ?? "").join("\n"));
       if (text) events.push({ type: "output", text, error: block.is_error || undefined });
     }
+  } else if (line.type === "rate_limit_event") {
+    // Claude Code reports the subscription's limits; "rejected" means this run hit one.
+    const info = line.rate_limit_info;
+    if (info?.status === "rejected" && typeof info.resetsAt === "number") return { events, limitResetsAt: info.resetsAt * 1000 };
   } else if (line.type === "result") {
     const ok = line.subtype === "success" && !line.is_error;
     return {
@@ -215,6 +222,7 @@ export class ClaudeCliRunner implements AgentRunner {
       let result: RunResult | undefined;
       let sessionId = opts.sessionId;
       let stderrTail = "";
+      let limitResetsAt: number | undefined;
       let settled = false;
       const finish = (r: RunResult) => {
         if (settled) return;
@@ -256,8 +264,10 @@ export class ClaudeCliRunner implements AgentRunner {
           if (e.type === "session") sessionId = e.sessionId;
           opts.onEvent(e);
         }
+        if (parsed.limitResetsAt) limitResetsAt = parsed.limitResetsAt;
         if (parsed.result) {
           result = parsed.result;
+          if (!result.ok && limitResetsAt) result.limitResetsAt = limitResetsAt;
           results++;
           if (results >= sent) endInput();
           else quiet = setTimeout(endInput, this.quietMs);

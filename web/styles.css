@@ -265,6 +265,7 @@ button:disabled { opacity: .5; cursor: default; }
 .agent-now .live-dot { margin-left: 0; }
 .row.two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; align-items: end; }
 
+.notice-action { margin-left: 12px; padding: 3px 10px; border: 0; border-radius: 4px; background: #533f04; color: #fff7d6; font: inherit; font-size: 12.5px; cursor: pointer; }
 .notice { margin: 0 16px 10px; padding: 10px 14px; border-radius: 8px; background: #fff7d6; color: #533f04; font-weight: 600; font-size: 13.5px; box-shadow: var(--card-shadow); }
 
 /* The card's terminal */
