@@ -182,8 +182,8 @@ button:disabled { opacity: .5; cursor: default; }
 .dot-s.col-done { background: var(--green-bg); }
 .pr-link { color: var(--blue); overflow-wrap: anywhere; }
 .duties { display: flex; gap: 16px; }
-.duties label { flex-direction: row; align-items: center; gap: 6px; font-weight: 500; color: var(--text); }
-.duties input { box-shadow: none; }
+.dialog .duties label, .duties label { flex-direction: row; align-items: center; gap: 6px; font-weight: 500; color: var(--text); }
+.duties input { box-shadow: none; width: auto; margin: 0; }
 .check { flex-direction: row !important; align-items: center; gap: 8px !important; font-weight: 500 !important; color: var(--text) !important; }
 .check input { box-shadow: none !important; width: 16px; height: 16px; }
 .back-side { display: flex; flex-direction: column; gap: 8px; }
@@ -258,3 +258,8 @@ button:disabled { opacity: .5; cursor: default; }
   .search { width: 140px; }
   .back-body { grid-template-columns: 1fr; }
 }
+
+.agent-now { display: flex; align-items: center; gap: 6px; padding: 8px 10px; background: #e9f2ff; border-radius: 8px; font-size: 13px; }
+.agent-now b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.agent-now .live-dot { margin-left: 0; }
+.row.two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; align-items: end; }

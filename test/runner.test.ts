@@ -102,6 +102,11 @@ describe("ClaudeCliRunner", () => {
     ]);
   });
 
+  it("turns off the tools an agent isn't allowed to use", () => {
+    const r = new ClaudeCliRunner({ bin: "claude" });
+    expect(r.buildArgs({ permissionMode: "auto", disallowedTools: ["Bash", "WebFetch"] }).slice(-2)).toEqual(["--disallowedTools", "Bash,WebFetch"]);
+  });
+
   it("refuses arguments that could reach a shell", () => {
     const r = new ClaudeCliRunner({ bin: "claude" });
     expect(() => r.buildArgs({ permissionMode: "acceptEdits", model: "opus & calc" })).toThrow(/Unsafe/);

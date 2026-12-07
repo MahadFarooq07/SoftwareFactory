@@ -1,4 +1,4 @@
-import type { Agent, Task } from "./types.ts";
+import type { Agent, Capability, Task } from "./types.ts";
 
 const HOUSE_RULES = `You are an agent in SoftwareFactory, a kanban board where a team of AI agents builds what people ask for.
 Work only inside the current folder, which belongs to this card.
@@ -16,8 +16,19 @@ const BOARD_TOOLS = `You share a board with other agents, through the "board" to
 - card_set_pr records the URL of a pull request you opened for this card.
 Split only when the work is clearly bigger than one focused session, for example separate parts that can be built and tested on their own. Otherwise just do it.`;
 
+const CANNOT: Record<Capability, string> = {
+  edit: "edit or create files",
+  run: "run shell commands",
+  web: "use the web",
+};
+
 function persona(agent: Agent): string {
-  return agent.role ? `\n\n# Your persona\n${agent.role}` : "";
+  const who = agent.role ? `\n\n# Your persona\n${agent.role}` : "";
+  const blocked = agent.blocked ?? [];
+  const limits = blocked.length
+    ? `\n\n# Your limits\nYou can't ${blocked.map((c) => CANNOT[c]).join(", or ")} in this run. Work within that, and say in your summary if the card needs something you can't do.`
+    : "";
+  return `${who}${limits}`;
 }
 
 /** What a builder needs to know when the card has its own branch. */

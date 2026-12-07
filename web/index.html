@@ -77,15 +77,20 @@
   <dialog id="agent-dialog" class="dialog">
     <form method="dialog" id="agent-form">
       <h2 id="agent-dialog-title">Add agent</h2>
+      <div class="agent-now" id="agent-now" hidden></div>
       <label>Name<input name="name" required maxlength="60" autocomplete="off" /></label>
-      <label>Model
-        <select name="model">
-          <option value="">Your Claude Code default</option>
-          <option value="opus">Opus</option>
-          <option value="sonnet">Sonnet</option>
-          <option value="haiku">Haiku</option>
-        </select>
-      </label>
+      <div class="row two">
+        <label>Model
+          <select name="model">
+            <option value="">Your Claude Code default</option>
+            <option value="opus">Opus (smartest)</option>
+            <option value="sonnet">Sonnet (fast, strong)</option>
+            <option value="haiku">Haiku (fastest)</option>
+            <option value="__other">Other model id…</option>
+          </select>
+        </label>
+        <label id="model-other-wrap" hidden>Model id<input name="modelOther" maxlength="100" placeholder="claude-opus-5-5" autocomplete="off" /></label>
+      </div>
       <div>
         <div class="mini-label" style="margin-bottom:6px">Picks up</div>
         <div class="duties">
@@ -93,6 +98,24 @@
           <label><input type="checkbox" name="duty-review" /> Review cards to review</label>
         </div>
       </div>
+      <div>
+        <div class="mini-label" style="margin-bottom:6px">Can</div>
+        <div class="duties">
+          <label><input type="checkbox" name="cap-edit" checked /> Edit files</label>
+          <label><input type="checkbox" name="cap-run" checked /> Run commands</label>
+          <label><input type="checkbox" name="cap-web" checked /> Use the web</label>
+        </div>
+        <p class="hint" style="margin:4px 0 0">A builder needs to edit files and run commands to build, test and commit. A reviewer can work without editing.</p>
+      </div>
+      <label>Permissions
+        <select name="agentPermission">
+          <option value="">Same as the board (Settings)</option>
+          <option value="acceptEdits">Edit files freely, ask before other actions (safest)</option>
+          <option value="auto">Auto: Claude Code decides what is safe</option>
+          <option value="bypassPermissions">Full access: run any command without asking</option>
+          <option value="dontAsk">Don't ask: skip anything that would need approval</option>
+        </select>
+      </label>
       <label>Persona <span class="hint">Who this agent is and how it works. Added to every task it runs.</span>
         <textarea name="role" rows="5" placeholder="You are a senior backend engineer. You write tests first, keep changes small, and explain trade-offs."></textarea>
       </label>

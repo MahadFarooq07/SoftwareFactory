@@ -78,15 +78,32 @@ export interface Agent {
   paused: boolean;
   /** What this agent picks up: To do cards to build, Review cards to review, or both. */
   duties: Duty[];
+  /** Capabilities turned off for this agent. Empty means it can do everything. */
+  blocked?: Capability[];
+  /** Overrides the board's permission mode for this agent's runs. */
+  permissionMode?: PermissionMode;
 }
 
 export type Duty = "build" | "review";
+
+/** Things an agent can be allowed or not: edit files, run commands, use the web. */
+export type Capability = "edit" | "run" | "web";
+export const CAPABILITIES: Capability[] = ["edit", "run", "web"];
+
+/** The Claude Code tools each capability covers. */
+export const CAPABILITY_TOOLS: Record<Capability, string[]> = {
+  edit: ["Edit", "Write", "MultiEdit", "NotebookEdit"],
+  run: ["Bash"],
+  web: ["WebFetch", "WebSearch"],
+};
+
+export type PermissionMode = "acceptEdits" | "bypassPermissions" | "auto" | "dontAsk";
 
 export interface Settings {
   /** New task workspaces are created under this folder. */
   workspaceRoot: string;
   /** Passed to `claude --permission-mode`. */
-  permissionMode: "acceptEdits" | "bypassPermissions" | "auto" | "dontAsk";
+  permissionMode: PermissionMode;
   /** When a reviewer agent approves, move the card to Done without waiting for a person. */
   autoApprove: boolean;
   /** A local git repository. When set, each new card gets its own branch and worktree of it. */
