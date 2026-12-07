@@ -21,7 +21,7 @@ You need [Node.js 22+](https://nodejs.org).
 npx github:MahadFarooq07/SoftwareFactory --demo
 ```
 
-The board opens in your browser. Click **+ Add a card**, type something like `Build a signup API and a signup page`, and press Enter. Demo agents only pretend to work, so you can see how the board behaves without Claude Code.
+The board opens in your browser. Type a task into the box at the top (or press **N**), something like `Build a signup API and a signup page`, and press Enter. Demo agents only pretend to work, so you can see how the board behaves without Claude Code.
 
 ## Use it for real
 
@@ -108,7 +108,8 @@ That terminal is now the agent. When it picks up a card you watch its session th
 
 ## Good to know
 
-- Press the bell at the top to get a notification when a card needs you. The tab title shows how many are waiting.
+- **Needs you** at the top shows only the cards waiting on you; each one has a colored edge. Press the bell to get a notification when a new one arrives.
+- Keyboard: **N** new task, **/** filter, **1 2 3** switch views, **?** all shortcuts. Light and dark themes are in Settings.
 - If your Claude plan hits its usage limit, the board says so and waits. Unfinished cards go back to To do, and the agents carry on by themselves when the limit resets (or press **Try now**).
 - Everything is saved in `~/.softwarefactory`. Cards that were running when you stopped go back to To do.
 - The board only listens on your own machine (127.0.0.1) and needs the access token in its link.

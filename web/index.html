@@ -6,48 +6,61 @@
   <title>SoftwareFactory</title>
   <link rel="icon" href="favicon.svg" type="image/svg+xml" />
   <link rel="stylesheet" href="styles.css" />
+  <script>
+    // Pick the theme before the first paint, so the page never flashes the wrong one.
+    (function () {
+      var pick = localStorage.getItem("sf-theme") || "system";
+      var dark = pick === "dark" || (pick === "system" && matchMedia("(prefers-color-scheme: dark)").matches);
+      document.documentElement.dataset.theme = dark ? "dark" : "light";
+    })();
+  </script>
 </head>
 <body>
   <div id="app" class="app">
-    <aside class="sidebar">
+    <aside class="sidebar" aria-label="Agents">
       <div class="brand">
         <img src="favicon.svg" alt="" width="22" height="22" />
         <span>SoftwareFactory</span>
       </div>
 
-      <div class="conn" id="conn"><span class="dot"></span><span class="conn-text">Connecting…</span></div>
-
       <div class="side-head">
         <h2>Agents</h2>
-        <button class="icon-btn" id="add-agent" title="Add an agent" aria-label="Add an agent">+</button>
+        <button class="icon-btn" id="add-agent" title="Add an agent" aria-label="Add an agent"><i data-icon="plus"></i></button>
       </div>
       <ul class="agents" id="agents"></ul>
 
-      <p class="side-hint">Click a card to watch its agent think and work, live.</p>
       <div class="side-spacer"></div>
 
       <div class="side-foot">
         <div class="claude" id="claude-status"></div>
-        <button class="ghost" id="open-settings">Settings</button>
+        <button class="side-link" id="open-settings" type="button"><i data-icon="sliders"></i>Settings</button>
+        <button class="side-link" id="open-help" type="button"><i data-icon="keyboard"></i>Shortcuts<kbd>?</kbd></button>
+        <div class="conn" id="conn"><span class="dot"></span><span class="conn-text">Connecting…</span></div>
       </div>
     </aside>
 
     <main class="main">
       <header class="topbar">
-        <div>
+        <div class="top-title">
           <h1>Board</h1>
-          <p class="sub" id="summary">Loading…</p>
+          <div class="views" id="views" role="group" aria-label="Show cards"></div>
         </div>
         <div class="top-actions">
-          <button class="top-icon" id="notify" type="button" title="Tell me when a card needs me" aria-pressed="false">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
-          </button>
-          <input id="search" class="search" type="search" placeholder="Filter tasks" aria-label="Filter tasks" />
-          <button class="primary" id="new-task">New task <kbd>N</kbd></button>
+          <label class="search-wrap">
+            <span class="sr-only">Filter cards</span>
+            <i data-icon="search"></i>
+            <input id="search" class="search" type="search" placeholder="Filter cards" autocomplete="off" />
+            <kbd>/</kbd>
+          </label>
+          <button class="icon-btn" id="notify" type="button" title="Tell me when a card needs me" aria-label="Notify me when a card needs me" aria-pressed="false"><i data-icon="bell"></i></button>
+          <button class="btn primary" id="new-task" type="button"><i data-icon="plus"></i>New task <kbd>N</kbd></button>
         </div>
       </header>
-      <div class="notice" id="notice" role="alert" hidden></div>
-      <section class="board" id="board" aria-label="Kanban board"></section>
+      <div class="notice" id="notice" role="status" hidden></div>
+      <div class="board-wrap">
+        <section class="welcome" id="welcome" aria-labelledby="welcome-title" hidden></section>
+        <section class="board" id="board" aria-label="Board"></section>
+      </div>
     </main>
 
     <aside class="drawer" id="drawer" aria-hidden="true"></aside>
@@ -173,14 +186,29 @@
       <label class="check"><input type="checkbox" name="autoApprove" /> When a reviewer agent approves a card, move it to Done without waiting for me</label>
       <label class="check"><input type="checkbox" name="autoMerge" /> Merge a card's pull request when the card is Done and its checks pass</label>
       <div>
-        <div class="mini-label" style="margin-bottom:6px">Board background</div>
-        <div class="backdrops" id="backdrops"></div>
+        <div class="mini-label">Appearance</div>
+        <div class="themes" id="themes" role="group" aria-label="Theme"></div>
       </div>
       <p class="hint">Agents run headless, so nobody can answer a permission prompt. With the safest setting an agent may stop when it needs to run commands such as tests; "Auto" or "Full access" let it finish on its own.</p>
       <div class="dialog-actions">
         <button type="button" class="ghost" data-close>Cancel</button>
         <button type="submit" class="primary">Save</button>
       </div>
+    </form>
+  </dialog>
+
+  <dialog id="help-dialog" class="dialog narrow">
+    <form method="dialog">
+      <h2>Keyboard shortcuts</h2>
+      <dl class="keys">
+        <dt><kbd>N</kbd></dt><dd>New task</dd>
+        <dt><kbd>/</kbd></dt><dd>Filter cards</dd>
+        <dt><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd></dt><dd>Show all cards, cards that need you, cards being worked on</dd>
+        <dt><kbd>Enter</kbd></dt><dd>Open the focused card</dd>
+        <dt><kbd>Esc</kbd></dt><dd>Close the card or dialog</dd>
+        <dt><kbd>?</kbd></dt><dd>This list</dd>
+      </dl>
+      <div class="dialog-actions"><button class="btn primary" value="close">Got it</button></div>
     </form>
   </dialog>
 
