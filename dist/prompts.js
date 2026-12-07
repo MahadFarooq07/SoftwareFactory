@@ -59,7 +59,7 @@ export function taskPrompt(task, agent, opts) {
 }
 /** The prompt for a run that continues an earlier build session after review. */
 export function feedbackPrompt(task) {
-    return `Your work on this card was sent back with these notes. Address every point, re-run the tests, and finish with an updated summary.\n\n${task.feedback ?? ""}`;
+    return `# Card ${task.id}: ${task.title}\n\nYour work on this card was sent back with these notes. Address every point, re-run the tests, and finish with an updated summary.\n\n${task.feedback ?? ""}`;
 }
 export function reviewPrompt(task, agent, builder) {
     const summary = task.runs.filter((r) => r.kind !== "review").at(-1)?.summary ?? "(no summary)";

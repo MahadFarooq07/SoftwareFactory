@@ -189,6 +189,18 @@ const videos = {
     await type(`git -C ${repo} branch`);
     await page.evaluate((s) => window.term.write(s), execSync(`git -C ${repo} branch`).toString());
     await sleep(4000);
+    await layout(true);
+    await cap("The card follows its pull request", "Checks show on the card. Failing checks go back to the builder, and a merged PR moves the card to Done");
+    await board().locator(".card", { hasText: "Add a contact form" }).locator(".label", { hasText: "checks pass" }).waitFor({ timeout: 60000 }).catch(() => {});
+    await sleep(3000);
+    await cap("Turn on auto-merge in Settings", "The board merges the PR once the card is Done and its checks pass");
+    await board().locator("#open-settings").click();
+    await sleep(800);
+    await board().locator("#settings-form").waitFor({ state: "visible" });
+    await board().locator("input[name=autoMerge]").check();
+    await sleep(2500);
+    await board().locator("#settings-form button[type=submit]").click();
+    await sleep(1500);
     await cap();
     await title("One card, one branch, one pull request");
     await sleep(3000);
