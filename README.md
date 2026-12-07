@@ -1,35 +1,78 @@
 # SoftwareFactory
 
-A kanban board where AI agents build your tasks, using your own Claude Code subscription.
+A Trello-style board where AI agents build your tasks for you, using your own Claude Code subscription.
 
-Add a card, and a free agent from the sidebar picks it up, does the work with Claude Code, and moves the card to **Review**. Approve it to **Done**, or send it back with notes.
+You add a card. An agent picks it up, splits it into smaller cards if needed, builds it, and another agent reviews it. Cards move across the board on their own.
 
-> Early stage. The core and local server are in progress; the web board comes next.
+![Agents picking up cards, splitting them, building and reviewing](docs/demo.gif)
 
-## Quick start
+## Try it in 1 minute
 
-You need Node.js 22+ and [Claude Code](https://docs.claude.com/en/docs/claude-code) installed and signed in.
+You need [Node.js 22+](https://nodejs.org).
 
 ```bash
-npx github:MahadFarooq07/SoftwareFactory          # real agents on your Claude login
-npx github:MahadFarooq07/SoftwareFactory --demo   # fake agents, no Claude Code needed
+npx github:MahadFarooq07/SoftwareFactory --demo
 ```
 
-The board opens at http://127.0.0.1:4141. Press Ctrl+C to stop.
+The board opens in your browser. Click **+ Add a card**, type something like `Build a signup API and a signup page`, and press Enter. Demo agents only pretend to work, so you can see how the board behaves without Claude Code.
 
-## How it works
+## Use it for real
 
-- `npx` starts a local server that serves the board and talks to it over a WebSocket.
-- Each agent runs the `claude` CLI in headless mode, so it uses your subscription, not an API key.
-- Each task gets its own folder under `~/.softwarefactory`, and the board is saved there as a JSON file.
-- The server only listens on your machine and needs an access token.
+1. Install [Claude Code](https://docs.claude.com/en/docs/claude-code) and sign in once:
+   ```bash
+   npm install -g @anthropic-ai/claude-code
+   claude
+   ```
+2. Start the board:
+   ```bash
+   npx github:MahadFarooq07/SoftwareFactory
+   ```
+3. Add a card. That's it. Press Ctrl+C in the terminal to stop.
 
-See [docs/SPEC.md](docs/SPEC.md) for the full design.
+Agents run on your Claude login, not an API key.
+
+## What happens to a card
+
+| Column | What's going on |
+| --- | --- |
+| **To do** | Waiting for a free builder agent. |
+| **In progress** | A builder is working on it. Big cards get split into subtasks, and the parent waits for them. |
+| **Review** | A reviewer agent checks the work. It approves it or sends it back with notes, and the builder fixes it. |
+| **Done** | You approved it (or turn on auto-approve in Settings). |
+
+Click any card to see its live log, its subtasks, the review notes, and its pull request.
+
+## Work on your own repo
+
+Open **Settings** and set **Git repository** to a folder on your computer. Then every card:
+
+- gets its own branch (`sf/<card-name>`) in its own folder, so several agents can work at once without clashing,
+- is reviewed by reading its diff,
+- ends with a pull request on GitHub, if the [GitHub CLI](https://cli.github.com) (`gh`) is installed and signed in.
+
+## Agents
+
+The sidebar lists your agents. Click one to:
+
+- give it a **persona** ("You write tests first"),
+- upload **skills** (Markdown files with instructions it should follow),
+- choose a **model** and whether it **builds**, **reviews**, or both,
+- pause it.
+
+Add more agents for more work in parallel.
+
+## Good to know
+
+- Everything is saved in `~/.softwarefactory`. Cards that were running when you stopped go back to To do.
+- The board only listens on your own machine (127.0.0.1) and needs the access token in its link.
+- `--help` lists the options (port, data folder, and more).
 
 ## Develop
 
 ```bash
 npm install
 npm run check   # typecheck and tests
-npm run build
+npm run dev     # run from source
 ```
+
+See [docs/SPEC.md](docs/SPEC.md) for the design.
