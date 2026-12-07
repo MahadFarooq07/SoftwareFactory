@@ -4,7 +4,7 @@ A Trello-style board where AI agents build your tasks for you, using your own Cl
 
 You add a card. An agent picks it up, splits it into smaller cards if needed, builds it, and another agent reviews it. Cards move across the board on their own.
 
-![Agents picking up cards, splitting them, building and reviewing](docs/demo.gif)
+![Agents picking up cards, splitting them, building and reviewing, with a card open to show the agent thinking](docs/demo.gif)
 
 ## Try it in 1 minute
 
