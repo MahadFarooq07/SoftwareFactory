@@ -715,20 +715,42 @@ function renderClaude() {
 // ---------------------------------------------------------------- drawer
 
 function openDrawer(/** @type {string} */ id) {
+  const wasOpen = Boolean(selectedId);
   selectedId = id;
   if (!logs.has(id)) act({ type: "getLog", taskId: id });
   $("#drawer").classList.add("open");
   $("#drawer").setAttribute("aria-hidden", "false");
   renderDrawer();
   renderBoard();
+  // Move focus into the panel, so keyboard and screen reader users land on the card they opened.
+  if (!wasOpen) /** @type {HTMLElement|null} */ (document.querySelector(".card-back"))?.focus({ preventScroll: true });
 }
 
 function closeDrawer() {
+  const id = selectedId;
   selectedId = null;
   $("#drawer").classList.remove("open");
   $("#drawer").setAttribute("aria-hidden", "true");
   renderBoard();
+  // Back to the card it came from.
+  if (id) /** @type {HTMLElement|null} */ (document.querySelector(`.card[data-id="${id}"]`))?.focus({ preventScroll: true });
 }
+
+// Keep Tab inside the open card panel, like any modal dialog.
+$("#drawer").addEventListener("keydown", (e) => {
+  if (e.key !== "Tab") return;
+  const items = /** @type {HTMLElement[]} */ ([...$("#drawer").querySelectorAll("a[href], button, input, textarea, select, summary, [tabindex='0']")]).filter((el) => !el.hasAttribute("disabled") && el.offsetParent);
+  if (!items.length) return;
+  const first = items[0];
+  const last = items[items.length - 1];
+  if (e.shiftKey && document.activeElement === first) {
+    e.preventDefault();
+    last.focus();
+  } else if (!e.shiftKey && document.activeElement === last) {
+    e.preventDefault();
+    first.focus();
+  }
+});
 
 /** What happens next on a card, and the buttons for it. The first button is the one main action. */
 function nextStep(/** @type {any} */ t) {
@@ -870,7 +892,7 @@ function renderDrawer() {
   drawer.replaceChildren(
     h(
       "div",
-      { class: "card-back", "data-id": t.id, role: "dialog", "aria-modal": "true", "aria-label": t.title, onclick: (/** @type {Event} */ e) => e.stopPropagation() },
+      { class: "card-back", "data-id": t.id, tabindex: "-1", role: "dialog", "aria-modal": "true", "aria-label": t.title, onclick: (/** @type {Event} */ e) => e.stopPropagation() },
       h(
         "div",
         { class: "back-head" },
@@ -1307,6 +1329,18 @@ settingsForm.addEventListener("submit", async (e) => {
 
 $("#new-task").addEventListener("click", () => openNewTask());
 const helpDialog = /** @type {HTMLDialogElement} */ ($("#help-dialog"));
+// Small screens: the agents list slides over the board.
+$("#side-toggle").addEventListener("click", (e) => {
+  e.stopPropagation();
+  const open = $("#app").classList.toggle("side-open");
+  $("#side-toggle").setAttribute("aria-expanded", String(open));
+});
+document.addEventListener("click", (e) => {
+  if ($("#app").classList.contains("side-open") && !$(".sidebar").contains(/** @type {Node} */ (e.target))) {
+    $("#app").classList.remove("side-open");
+    $("#side-toggle").setAttribute("aria-expanded", "false");
+  }
+});
 $("#open-help").addEventListener("click", () => helpDialog.showModal());
 $("#drawer").addEventListener("click", closeDrawer);
 $("#add-agent").addEventListener("click", () => openAgentDialog(null));
