@@ -175,6 +175,8 @@ export function startServer(opts: ServerOptions): Promise<RunningServer> {
         return toCard(await factory.moveTask(msg.taskId, msg.status));
       case "approve":
         return toCard(await factory.approve(msg.taskId));
+      case "message":
+        return factory.message(msg.taskId, msg.text);
       case "sendBack":
         return toCard(await factory.sendBack(msg.taskId, msg.notes));
       case "requestReview":

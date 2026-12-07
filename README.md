@@ -54,7 +54,12 @@ Both ways run the same thing: there's nothing to build, so it starts in a few se
 | **Review** | A reviewer agent checks the work. It approves it or sends it back with notes, and the builder fixes it. |
 | **Done** | You approved it (or turn on auto-approve in Settings). |
 
-Click any card to watch its agent think and work, live: its thinking, every command it runs and the output. The card also shows its subtasks, the review notes, and its pull request.
+Click any card to open its **terminal**: the agent's live session, with its thinking, every command it runs and the output. Type into it to talk to the agent:
+
+- while it's working, your message goes straight into its session and it adjusts as it goes;
+- when it's finished, your message sends the card back to To do and the agent picks up where it left off.
+
+The card also shows its subtasks, the review notes, and its pull request.
 
 ## Work on your own repo
 

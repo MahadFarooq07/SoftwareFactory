@@ -639,8 +639,8 @@ function renderDrawer() {
           h(
             "section",
             { class: "section" },
-            h("h3", {}, "Activity", agent ? h("span", { class: "live-dot" }, "Live") : null, h("span", { class: "right" }, `${t.logCount} lines`)),
-            logBox,
+            h("h3", {}, "Terminal", agent ? h("span", { class: "live-dot" }, "Live") : null, h("span", { class: "right" }, `${t.logCount} lines`)),
+            terminal(t, agent, logBox),
           ),
           summary ?? "",
           ...teamwork,
@@ -668,6 +668,42 @@ function renderDrawer() {
   );
   for (const e of logs.get(t.id) ?? []) appendLogTo(logBox, e);
   logBox.scrollTop = logBox.scrollHeight;
+}
+
+/** The card's terminal: the agent's session as it happens, and a prompt to talk to it. */
+function terminal(/** @type {any} */ t, /** @type {any} */ agent, /** @type {HTMLElement} */ logBox) {
+  const input = /** @type {HTMLInputElement} */ (
+    h("input", {
+      class: "term-input",
+      "aria-label": "Message the agent",
+      autocomplete: "off",
+      placeholder: agent ? `Message ${agent.name} while it works…` : t.status === "done" ? "Send a follow-up and run it again…" : "Tell the agent what to do next, and run it again…",
+    })
+  );
+  const form = h(
+    "form",
+    {
+      class: "term-prompt",
+      onsubmit: async (/** @type {Event} */ e) => {
+        e.preventDefault();
+        const text = input.value.trim();
+        if (!text) return;
+        input.value = "";
+        const r = await act({ type: "message", taskId: t.id, text });
+        if (r === "queued") toast("Sent. The card goes back to To do and an agent continues with your message.");
+      },
+    },
+    h("span", { class: "term-ps1" }, "you ›"),
+    input,
+  );
+  const who = agent ? agent.name.toLowerCase() : "card";
+  return h(
+    "div",
+    { class: "term" },
+    h("div", { class: "term-bar" }, h("i"), h("i"), h("i"), h("span", {}, `${who}@softwarefactory — ${t.id}`)),
+    logBox,
+    form,
+  );
 }
 
 function refreshLogOnly(/** @type {any} */ t) {
