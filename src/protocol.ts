@@ -16,6 +16,9 @@ export type ClientMessage =
   | { type: "addAgent"; name: string; model?: string; role?: string }
   | { type: "updateAgent"; agentId: string; name?: string; model?: string; role?: string; paused?: boolean }
   | { type: "removeAgent"; agentId: string }
+  | { type: "addSkill"; agentId: string; fileName: string; content: string }
+  | { type: "removeSkill"; agentId: string; name: string }
+  | { type: "getSkill"; agentId: string; name: string }
   | { type: "updateSettings"; workspaceRoot?: string; permissionMode?: Settings["permissionMode"] };
 
 /** Every client message carries an id, echoed back in its ack. */
@@ -97,7 +100,7 @@ export function parseClientMessage(raw: string): ClientEnvelope {
     case "sendBack":
       return { id, type: "sendBack", taskId: taskId(), notes: str(o, "notes", true)! };
     case "addAgent":
-      return { id, type: "addAgent", name: str(o, "name", true, 60)!, model: model(o), role: str(o, "role", false, 4000) };
+      return { id, type: "addAgent", name: str(o, "name", true, 60)!, model: model(o), role: str(o, "role", false, 20_000) };
     case "updateAgent": {
       if (o.paused !== undefined && typeof o.paused !== "boolean") throw new Error("paused must be true or false");
       return {
@@ -106,12 +109,17 @@ export function parseClientMessage(raw: string): ClientEnvelope {
         agentId: agentId(),
         name: str(o, "name", false, 60),
         model: model(o),
-        role: str(o, "role", false, 4000),
+        role: str(o, "role", false, 20_000),
         paused: o.paused as boolean | undefined,
       };
     }
     case "removeAgent":
       return { id, type: "removeAgent", agentId: agentId() };
+    case "addSkill":
+      return { id, type: "addSkill", agentId: agentId(), fileName: str(o, "fileName", true, 200)!, content: str(o, "content", true, 200_000)! };
+    case "removeSkill":
+    case "getSkill":
+      return { id, type: o.type, agentId: agentId(), name: str(o, "name", true, 64)! };
     case "updateSettings": {
       const permissionMode = str(o, "permissionMode", false, 40) as Settings["permissionMode"] | undefined;
       if (permissionMode && !PERMISSION_MODES.includes(permissionMode)) throw new Error(`Unknown permission mode: ${permissionMode}`);

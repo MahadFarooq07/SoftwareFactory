@@ -14,6 +14,8 @@ export interface RunOptions {
   /** Continue this Claude Code session instead of starting a new one. */
   sessionId?: string;
   model?: string;
+  /** A Claude Code plugin folder (the agent's skills) to load for this run. */
+  pluginDir?: string;
   permissionMode: string;
   signal: AbortSignal;
   onEvent: (event: RunEvent) => void;
@@ -32,7 +34,13 @@ export interface AgentRunner {
   run(opts: RunOptions): Promise<RunResult>;
 }
 
-const SAFE_ARG = /^[\w.:\-\[\]/@]+$/;
+/** Characters that could change the meaning of a command line in cmd.exe or a POSIX shell. */
+const UNSAFE_ARG = /["%&|<>^!`$;\r\n*?]/;
+
+/** Quote for cmd.exe when needed. UNSAFE_ARG has already ruled out quotes and metacharacters. */
+function shellArg(a: string): string {
+  return /\s/.test(a) ? `"${a}"` : a;
+}
 
 export interface ClaudeCliOptions {
   /** Path or name of the Claude Code CLI. */
@@ -118,12 +126,13 @@ export class ClaudeCliRunner implements AgentRunner {
     this.useApiKey = opts.useApiKey ?? false;
   }
 
-  buildArgs(opts: Pick<RunOptions, "sessionId" | "model" | "permissionMode">): string[] {
+  buildArgs(opts: Pick<RunOptions, "sessionId" | "model" | "permissionMode" | "pluginDir">): string[] {
     const args = ["-p", "--output-format", "stream-json", "--verbose", "--permission-mode", opts.permissionMode];
     if (opts.model) args.push("--model", opts.model);
     if (opts.sessionId) args.push("--resume", opts.sessionId);
+    if (opts.pluginDir) args.push("--plugin-dir", opts.pluginDir);
     for (const a of args) {
-      if (!SAFE_ARG.test(a)) throw new Error(`Unsafe CLI argument: ${a}`);
+      if (!a || UNSAFE_ARG.test(a)) throw new Error(`Unsafe CLI argument: ${a}`);
     }
     return args;
   }
@@ -144,10 +153,10 @@ export class ClaudeCliRunner implements AgentRunner {
     }
 
     return new Promise((resolve) => {
-      const child = spawn(this.bin, args, {
+      const child = spawn(isWindows ? shellArg(this.bin) : this.bin, isWindows ? args.map(shellArg) : args, {
         cwd: opts.cwd,
         env,
-        // On Windows `claude` is a .cmd shim, which needs a shell. Every argument is checked by SAFE_ARG,
+        // On Windows `claude` is a .cmd shim, which needs a shell. Every argument is checked by UNSAFE_ARG,
         // and the prompt goes over stdin, so nothing user-written reaches the shell.
         shell: isWindows,
         detached: !isWindows,

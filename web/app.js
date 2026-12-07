@@ -182,9 +182,17 @@ function onMessage(/** @type {any} */ m) {
 // ---------------------------------------------------------------- rendering
 
 function render() {
+  const draft = /** @type {HTMLTextAreaElement|null} */ (document.querySelector(".composer textarea"));
+  const keep = composing && draft ? { text: draft.value } : null;
   renderBoard();
+  if (keep) {
+    /** @type {HTMLButtonElement|null} */ (document.querySelector(".add-card-btn"))?.click();
+    const ta = /** @type {HTMLTextAreaElement|null} */ (document.querySelector(".composer textarea"));
+    if (ta) ta.value = keep.text;
+  }
   renderAgents();
   renderSummary();
+  if (agentDialog.open) renderSkills();
   if (selectedId) {
     if (taskById(selectedId)) renderDrawer();
     else closeDrawer();
@@ -227,9 +235,10 @@ function renderBoard() {
           h("span", { class: "swatch" }),
           col.title,
           h("span", { class: "count" }, String(tasks.length)),
-          col.id === "todo" ? h("button", { class: "icon-btn column-add", title: "New task", "aria-label": "New task", onclick: openNewTask }, "+") : null,
+          col.id === "todo" ? h("button", { class: "icon-btn column-add", title: "New task with details", "aria-label": "New task with details", onclick: () => openNewTask() }, "+") : null,
         ),
         cards,
+        col.id === "todo" ? composer() : null,
       );
       wireDrop(column, col.id);
       return column;
@@ -237,14 +246,37 @@ function renderBoard() {
   );
 }
 
-function card(/** @type {any} */ t) {
-  const agent = agentById(t.agentId);
+const ICONS = {
+  desc: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h10"/></svg>',
+  log: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>',
+  clock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg>',
+  runs: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg>',
+};
+function icon(/** @type {keyof typeof ICONS} */ name, /** @type {string|number} */ text, /** @type {string} */ title) {
+  const el = h("span", { class: "badge-i", title });
+  el.innerHTML = ICONS[name];
+  el.append(String(text));
+  return el;
+}
+
+/** The labels a card shows: where it stands, plus the agent's model. */
+function labelsFor(/** @type {any} */ t) {
   const run = t.runs.at(-1);
-  let badge = null;
-  if (t.status === "review" && run?.outcome === "success") badge = h("span", { class: "badge ok" }, "Ready");
-  if (t.status === "review" && run?.outcome === "error") badge = h("span", { class: "badge err" }, "Failed");
-  if (t.status === "review" && run?.outcome === "cancelled") badge = h("span", { class: "badge cancel" }, "Stopped");
-  if (t.status === "todo" && t.feedback) badge = h("span", { class: "badge notes" }, "Has notes");
+  const out = [];
+  if (t.status === "in_progress") out.push(["blue", "Running"]);
+  if (t.status === "review" && run?.outcome === "success") out.push(["green", "Ready for review"]);
+  if (t.status === "review" && run?.outcome === "error") out.push(["red", "Failed"]);
+  if (t.status === "review" && run?.outcome === "cancelled") out.push(["gray", "Stopped"]);
+  if (t.status === "todo" && t.feedback) out.push(["orange", "Changes requested"]);
+  if (t.status === "todo" && !t.feedback && t.runs.length) out.push(["yellow", "Queued again"]);
+  if (t.status === "done") out.push(["green", "Approved"]);
+  return out;
+}
+
+function card(/** @type {any} */ t) {
+  const agent = agentById(t.agentId) ?? agentById(t.runs.at(-1)?.agentId);
+  const run = t.runs.at(-1);
+  const labels = labelsFor(t);
   const live =
     t.status === "in_progress" && t.lastLog && t.lastLog.kind !== "info"
       ? h("div", { class: "card-live", "data-live": t.id }, t.lastLog.text.split("\n")[0])
@@ -264,22 +296,71 @@ function card(/** @type {any} */ t) {
       },
       ondragend: () => el.classList.remove("dragging"),
     },
+    labels.length ? h("div", { class: "labels" }, labels.map(([c, text]) => h("span", { class: `label ${c}` }, text))) : null,
     h("div", { class: "card-title" }, t.title),
-    t.description ? h("div", { class: "card-desc" }, t.description) : null,
     live,
     h(
       "div",
       { class: "card-foot" },
-      agent && t.status === "in_progress"
-        ? [h("span", { class: "spinner" }), h("span", { class: "mini-avatar", style: `background:${colorFor(agent.id)}` }, initials(agent.name)), agent.name]
-        : null,
-      badge,
+      t.status === "in_progress" ? h("span", { class: "spinner", title: "Working" }) : null,
+      t.description ? icon("desc", "", "Has details") : null,
+      t.logCount ? icon("log", t.logCount, "Log lines") : null,
+      t.runs.length > 1 ? icon("runs", t.runs.length, "Runs") : null,
+      run?.costUsd ? h("span", { title: "Claude usage" }, `$${run.costUsd.toFixed(2)}`) : null,
       h("span", { class: "spacer" }),
-      run?.costUsd ? `$${run.costUsd.toFixed(2)}` : null,
-      h("span", { title: new Date(t.updatedAt).toLocaleString() }, ago(t.updatedAt)),
+      agent
+        ? h("span", { class: "members" }, h("span", { class: "mini-avatar", style: `background:${colorFor(agent.id)}`, title: agent.name }, initials(agent.name)))
+        : null,
     ),
   );
   return el;
+}
+
+let composing = false;
+/** Trello's "+ Add a card" at the bottom of a list. */
+function composer() {
+  const wrap = h("div", { class: "add-card" });
+  const show = () => {
+    composing = true;
+    const ta = /** @type {HTMLTextAreaElement} */ (h("textarea", { placeholder: "Enter a title for this card…", maxlength: "300" }));
+    const submit = async () => {
+      const title = ta.value.trim();
+      if (!title) return ta.focus();
+      ta.value = "";
+      await act({ type: "createTask", title });
+      // The snapshot re-renders the board; reopen the composer to add another.
+      requestAnimationFrame(() => /** @type {HTMLButtonElement|null} */ (document.querySelector(".add-card-btn"))?.click());
+    };
+    ta.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.shiftKey) {
+        e.preventDefault();
+        submit();
+      }
+      if (e.key === "Escape") hide();
+    });
+    wrap.replaceChildren(
+      h(
+        "div",
+        { class: "composer" },
+        ta,
+        h(
+          "div",
+          { class: "composer-row" },
+          h("button", { class: "primary", onclick: submit }, "Add card"),
+          h("button", { class: "icon-btn x", title: "Cancel", "aria-label": "Cancel", onclick: hide }, "×"),
+          h("span", { class: "spacer", style: "flex:1" }),
+          h("button", { class: "ghost", title: "Add with details", onclick: () => (hide(), openNewTask(ta.value)) }, "Details…"),
+        ),
+      ),
+    );
+    ta.focus();
+  };
+  const hide = () => {
+    composing = false;
+    wrap.replaceChildren(h("button", { class: "add-card-btn", onclick: show }, "+ Add a card"));
+  };
+  hide();
+  return wrap;
 }
 
 function updateCardLive(/** @type {string} */ taskId) {
@@ -326,7 +407,7 @@ function renderAgents() {
         h(
           "div",
           { style: "min-width:0" },
-          h("div", { class: "agent-name" }, a.name, a.model ? h("span", { class: "chip" }, a.model) : null),
+          h("div", { class: "agent-name" }, a.name, a.model ? h("span", { class: "chip" }, a.model) : null, a.skills?.length ? h("span", { class: "chip", title: a.skills.map((/** @type {any} */ k) => k.name).join(", ") }, `${a.skills.length} skill${a.skills.length === 1 ? "" : "s"}`) : null),
           h("div", { class: "agent-state" }, status),
         ),
         h(
@@ -420,6 +501,8 @@ function closeDrawer() {
   renderBoard();
 }
 
+const COVER = { todo: "#8590a2", in_progress: "#579dff", review: "#f5cd47", done: "#4bce97" };
+
 function renderDrawer() {
   const t = taskById(selectedId);
   const drawer = $("#drawer");
@@ -431,33 +514,41 @@ function renderDrawer() {
     return;
   }
   const agent = agentById(t.agentId);
+  const lastAgent = agentById(t.runs.at(-1)?.agentId);
   const run = t.runs.at(-1);
   const col = COLUMNS.find((c) => c.id === t.status);
 
   const title = h("input", { class: "title-input", value: t.title, maxlength: "300", "aria-label": "Title" });
   title.addEventListener("change", () => act({ type: "updateTask", taskId: t.id, title: /** @type {HTMLInputElement} */ (title).value }));
-  const desc = h("textarea", { class: "desc-input", rows: "3", placeholder: "Add details for the agent…", "aria-label": "Details" }, t.description);
+  const desc = h("textarea", { class: "desc-input", rows: "4", placeholder: "Add a more detailed description for the agent…", "aria-label": "Description" }, t.description);
   desc.addEventListener("change", () => act({ type: "updateTask", taskId: t.id, description: /** @type {HTMLTextAreaElement} */ (desc).value }));
 
-  const actions = [];
-  if (t.status === "in_progress") actions.push(h("button", { class: "ghost", onclick: () => act({ type: "cancel", taskId: t.id }) }, "Stop"));
+  const side = [h("div", { class: "mini-label" }, "Actions")];
+  if (t.status === "in_progress") side.push(h("button", { class: "ghost", onclick: () => act({ type: "cancel", taskId: t.id }) }, "■  Stop agent"));
   if (t.status === "review") {
-    actions.push(h("button", { class: "success", onclick: () => act({ type: "approve", taskId: t.id }) }, "Approve"));
-    actions.push(h("button", { class: "ghost", onclick: () => act({ type: "moveTask", taskId: t.id, status: "todo" }) }, "Run again"));
+    side.push(h("button", { class: "success", onclick: () => act({ type: "approve", taskId: t.id }) }, "✓  Approve"));
+    side.push(h("button", { class: "ghost", onclick: () => act({ type: "moveTask", taskId: t.id, status: "todo" }) }, "↻  Run again"));
   }
-  if (t.status === "done") actions.push(h("button", { class: "ghost", onclick: () => act({ type: "moveTask", taskId: t.id, status: "review" }) }, "Reopen"));
-  actions.push(
+  if (t.status === "done") side.push(h("button", { class: "ghost", onclick: () => act({ type: "moveTask", taskId: t.id, status: "review" }) }, "↩  Reopen"));
+  if (t.status === "todo" && t.runs.length === 0) side.push(h("p", { class: "hint" }, "Waiting for a free agent."));
+  side.push(h("div", { class: "mini-label" }, "Move"));
+  for (const c of COLUMNS) {
+    if (c.id === t.status || c.id === "in_progress") continue;
+    side.push(h("button", { class: "ghost", onclick: () => (c.id === "done" && t.status === "review" ? act({ type: "approve", taskId: t.id }) : act({ type: "moveTask", taskId: t.id, status: c.id })) }, `→  ${c.title}`));
+  }
+  side.push(
     h(
       "button",
       {
-        class: "danger right",
+        class: "danger",
+        style: "margin-top:12px",
         onclick: async () => {
           if (!confirm(`Delete "${t.title}"? Its folder stays on disk.`)) return;
           const ok = await act({ type: "deleteTask", taskId: t.id });
           if (ok !== undefined) closeDrawer();
         },
       },
-      "Delete",
+      "🗑  Delete",
     ),
   );
 
@@ -465,8 +556,9 @@ function renderDrawer() {
   if (t.status === "review" && t.sessionId) {
     const notes = /** @type {HTMLTextAreaElement} */ (h("textarea", { rows: "3", placeholder: "What should change? The agent continues where it left off." }));
     sendBack = h(
-      "div",
-      { class: "sendback" },
+      "section",
+      { class: "section sendback" },
+      h("h3", {}, "Request changes"),
       notes,
       h(
         "div",
@@ -480,7 +572,7 @@ function renderDrawer() {
               await act({ type: "sendBack", taskId: t.id, notes: notes.value });
             },
           },
-          "Send back with notes",
+          "Send back to the agent",
         ),
       ),
     );
@@ -488,45 +580,57 @@ function renderDrawer() {
 
   const summary =
     run?.summary && t.status !== "in_progress"
-      ? h("div", { class: `summary${run.outcome === "error" ? " err" : ""}` }, run.summary)
+      ? h("section", { class: "section" }, h("h3", {}, run.outcome === "error" ? "What went wrong" : "Agent's summary"), h("div", { class: `summary${run.outcome === "error" ? " err" : ""}` }, run.summary))
       : null;
 
   const logBox = h("div", { class: "log", id: "log" });
+  const labels = labelsFor(t);
+  const who = agent ?? lastAgent;
+
   drawer.replaceChildren(
     h(
       "div",
-      { class: "drawer-head" },
+      { class: "card-back", role: "dialog", "aria-modal": "true", "aria-label": t.title, onclick: (/** @type {Event} */ e) => e.stopPropagation() },
+      h("div", { class: "back-cover", style: `background:${COVER[/** @type {keyof typeof COVER} */ (t.status)]}` }),
+      h("button", { class: "icon-btn close", title: "Close", "aria-label": "Close", onclick: closeDrawer }, "×"),
+      h("div", { class: "back-head" }, title, h("div", { class: "in-list" }, "in list ", h("b", {}, col?.title ?? t.status))),
       h(
         "div",
-        { class: "drawer-top" },
-        h("span", {}, col?.title ?? t.status),
-        agent ? h("span", {}, "· ", agent.name) : null,
-        h("button", { class: "icon-btn close", title: "Close", "aria-label": "Close", onclick: closeDrawer }, "×"),
-      ),
-      title,
-      desc,
-      h(
-        "dl",
-        { class: "meta" },
-        h("dt", {}, "Folder"),
-        h("dd", {}, h("code", {}, t.workspace)),
-        h("dt", {}, "Runs"),
+        { class: "back-body" },
         h(
-          "dd",
-          {},
-          t.runs.length
-            ? `${t.runs.length} · last ${run?.outcome ?? "running"}${run?.costUsd ? ` · $${run.costUsd.toFixed(2)}` : ""}`
-            : "Not started",
+          "div",
+          { class: "back-main" },
+          h(
+            "div",
+            { class: "row", style: "gap:24px;align-items:flex-start" },
+            who
+              ? h("div", {}, h("div", { class: "mini-label" }, agent ? "Working on it" : "Last agent"), h("div", { class: "row" }, h("span", { class: "mini-avatar", style: `background:${colorFor(who.id)}` }, initials(who.name)), who.name))
+              : null,
+            labels.length ? h("div", {}, h("div", { class: "mini-label" }, "Labels"), h("div", { class: "labels" }, labels.map(([c, text]) => h("span", { class: `label ${c}` }, text)))) : null,
+          ),
+          h("section", { class: "section" }, h("h3", {}, "Description"), desc),
+          summary ?? "",
+          sendBack ?? "",
+          h(
+            "section",
+            { class: "section" },
+            h("h3", {}, "Details"),
+            h(
+              "dl",
+              { class: "meta" },
+              h("dt", {}, "Folder"),
+              h("dd", {}, h("code", {}, t.workspace)),
+              h("dt", {}, "Runs"),
+              h("dd", {}, t.runs.length ? `${t.runs.length} · last ${run?.outcome ?? "running"}${run?.costUsd ? ` · $${run.costUsd.toFixed(2)}` : ""}` : "Not started"),
+              h("dt", {}, "Created"),
+              h("dd", {}, new Date(t.createdAt).toLocaleString()),
+            ),
+          ),
+          h("section", { class: "section" }, h("h3", {}, "Activity", h("span", { class: "right" }, `${t.logCount} lines`)), logBox),
         ),
-        h("dt", {}, "Created"),
-        h("dd", {}, new Date(t.createdAt).toLocaleString()),
+        h("div", { class: "back-side" }, side),
       ),
     ),
-    h("div", { class: "drawer-actions" }, actions),
-    sendBack ?? "",
-    summary ?? "",
-    h("div", { class: "log-head" }, h("span", {}, "Activity"), h("span", {}, `${t.logCount} lines`)),
-    logBox,
   );
   for (const e of logs.get(t.id) ?? []) logBox.append(logLine(e));
   logBox.scrollTop = logBox.scrollHeight;
@@ -564,8 +668,9 @@ for (const d of [taskDialog, agentDialog, settingsDialog]) {
   d.querySelectorAll("[data-close]").forEach((b) => b.addEventListener("click", () => d.close()));
 }
 
-function openNewTask() {
+function openNewTask(/** @type {string|Event} */ title = "") {
   taskForm.reset();
+  if (typeof title === "string") /** @type {HTMLInputElement} */ (taskForm.elements.namedItem("title")).value = title;
   taskDialog.showModal();
   /** @type {HTMLInputElement} */ (taskForm.elements.namedItem("title")).focus();
 }
@@ -584,6 +689,31 @@ taskForm.addEventListener("submit", async (e) => {
     toast(state.agents.some((a) => !a.busy && !a.paused) ? "Task created. An agent is picking it up." : "Task created. It waits in To do for a free agent.");
   }
 });
+
+function readFile(/** @type {File} */ f) {
+  if (f.size > 200_000) return Promise.reject(new Error(`${f.name} is too large (200 KB max)`));
+  return f.text();
+}
+
+function renderSkills() {
+  const agent = agentById(editingAgentId ?? undefined);
+  $("#skills-section").hidden = !agent;
+  $("#skills-later").hidden = Boolean(agent);
+  const list = $("#skills-list");
+  if (!agent) return list.replaceChildren();
+  list.replaceChildren(
+    ...(agent.skills.length
+      ? agent.skills.map((/** @type {any} */ sk) =>
+          h(
+            "li",
+            { class: "skill" },
+            h("div", { style: "min-width:0" }, h("b", {}, sk.name), h("div", { class: "hint", title: sk.description }, sk.description)),
+            h("button", { type: "button", class: "mini", style: "color:var(--red)", title: `Remove ${sk.name}`, onclick: () => act({ type: "removeSkill", agentId: agent.id, name: sk.name }) }, "Remove"),
+          ),
+        )
+      : [h("li", { class: "hint" }, "No skills yet.")]),
+  );
+}
 
 function openAgentDialog(/** @type {any} */ agent) {
   editingAgentId = agent?.id ?? null;
@@ -612,20 +742,85 @@ function openAgentDialog(/** @type {any} */ agent) {
             agentDialog.close();
           },
         },
-        "Remove",
+        "Remove agent",
       ),
     );
   }
-  agentDialog.showModal();
+  renderSkills();
+  if (!agentDialog.open) agentDialog.showModal();
 }
+
+$("#persona-upload").addEventListener("click", () => $("#persona-file").click());
+$("#persona-file").addEventListener("change", async (e) => {
+  const input = /** @type {HTMLInputElement} */ (e.target);
+  const f = input.files?.[0];
+  input.value = "";
+  if (!f) return;
+  try {
+    /** @type {HTMLTextAreaElement} */ (agentForm.elements.namedItem("role")).value = (await readFile(f)).trim();
+    toast(`Loaded ${f.name}. Press Save to keep it.`);
+  } catch (err) {
+    toast(/** @type {Error} */ (err).message, true);
+  }
+});
+$("#skill-upload").addEventListener("click", () => $("#skill-file").click());
+$("#skill-file").addEventListener("change", async (e) => {
+  const input = /** @type {HTMLInputElement} */ (e.target);
+  const files = [...(input.files ?? [])];
+  input.value = "";
+  if (!editingAgentId) return;
+  for (const f of files) {
+    try {
+      const info = await send({ type: "addSkill", agentId: editingAgentId, fileName: f.name, content: await readFile(f) });
+      toast(`Added skill ${/** @type {any} */ (info).name}`);
+    } catch (err) {
+      toast(`${f.name}: ${/** @type {Error} */ (err).message}`, true);
+    }
+  }
+});
 
 agentForm.addEventListener("submit", async (e) => {
   e.preventDefault();
   const f = new FormData(agentForm);
   const body = { name: String(f.get("name") ?? ""), model: String(f.get("model") ?? ""), role: String(f.get("role") ?? "") };
-  const ok = editingAgentId ? await act({ type: "updateAgent", agentId: editingAgentId, ...body }) : await act({ type: "addAgent", ...body });
-  if (ok) agentDialog.close();
+  if (editingAgentId) {
+    if (await act({ type: "updateAgent", agentId: editingAgentId, ...body })) {
+      agentDialog.close();
+      toast("Agent saved.");
+    }
+    return;
+  }
+  const created = await act({ type: "addAgent", ...body });
+  if (created) {
+    // Stay open so skills can be added right away.
+    state.agents.push({ ...created, busy: false, skills: [] });
+    openAgentDialog(agentById(/** @type {any} */ (created).id));
+    toast(`${body.name} added. Upload skills or close.`);
+  }
 });
+
+const BACKDROPS = [
+  "linear-gradient(135deg, #0c66e4 0%, #6e5dc6 55%, #c25ea3 100%)",
+  "linear-gradient(135deg, #0079bf 0%, #5067c5 100%)",
+  "linear-gradient(135deg, #1f845a 0%, #2898bd 100%)",
+  "linear-gradient(135deg, #d29034 0%, #c9372c 100%)",
+  "linear-gradient(135deg, #22272b 0%, #44546f 100%)",
+  "#838c91",
+];
+function applyBackdrop(/** @type {string} */ bg) {
+  document.documentElement.style.setProperty("--backdrop", bg);
+  localStorage.setItem("sf-backdrop", bg);
+}
+const savedBackdrop = localStorage.getItem("sf-backdrop");
+if (savedBackdrop && BACKDROPS.includes(savedBackdrop)) applyBackdrop(savedBackdrop);
+function renderBackdrops() {
+  const current = getComputedStyle(document.documentElement).getPropertyValue("--backdrop").trim();
+  $("#backdrops").replaceChildren(
+    ...BACKDROPS.map((bg) =>
+      h("button", { type: "button", class: `backdrop-swatch${bg === current ? " on" : ""}`, style: `background:${bg}`, "aria-label": "Use this background", onclick: () => (applyBackdrop(bg), renderBackdrops()) }),
+    ),
+  );
+}
 
 settingsForm.addEventListener("submit", async (e) => {
   e.preventDefault();
@@ -637,11 +832,13 @@ settingsForm.addEventListener("submit", async (e) => {
   }
 });
 
-$("#new-task").addEventListener("click", openNewTask);
+$("#new-task").addEventListener("click", () => openNewTask());
+$("#drawer").addEventListener("click", closeDrawer);
 $("#add-agent").addEventListener("click", () => openAgentDialog(null));
 $("#open-settings").addEventListener("click", () => {
   /** @type {HTMLInputElement} */ (settingsForm.elements.namedItem("workspaceRoot")).value = state.settings.workspaceRoot ?? "";
   /** @type {HTMLSelectElement} */ (settingsForm.elements.namedItem("permissionMode")).value = state.settings.permissionMode ?? "acceptEdits";
+  renderBackdrops();
   settingsDialog.showModal();
 });
 $("#search").addEventListener("input", (e) => {

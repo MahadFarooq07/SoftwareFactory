@@ -86,9 +86,25 @@
           <option value="haiku">Haiku</option>
         </select>
       </label>
-      <label>Role <span class="hint">(optional, added to every task it runs)</span><textarea name="role" rows="3" placeholder="You write tests first and keep changes small."></textarea></label>
+      <label>Persona <span class="hint">Who this agent is and how it works. Added to every task it runs.</span>
+        <textarea name="role" rows="5" placeholder="You are a senior backend engineer. You write tests first, keep changes small, and explain trade-offs."></textarea>
+      </label>
+      <div class="row">
+        <button type="button" class="ghost" id="persona-upload">Upload persona file</button>
+        <span class="hint">.md or .txt</span>
+        <input type="file" id="persona-file" accept=".md,.markdown,.txt,text/plain,text/markdown" hidden />
+      </div>
+      <div id="skills-section">
+        <div class="mini-label" style="margin:6px 0">Skills <span class="hint">Claude Code skills this agent can use (SKILL.md or any .md with instructions).</span></div>
+        <ul class="skills" id="skills-list"></ul>
+        <div class="row" style="margin-top:8px">
+          <button type="button" class="ghost" id="skill-upload">Upload skills</button>
+          <input type="file" id="skill-file" accept=".md,.markdown,.txt,text/plain,text/markdown" multiple hidden />
+        </div>
+      </div>
+      <p class="hint" id="skills-later" hidden>Save the agent first, then you can upload skills.</p>
       <div class="dialog-actions">
-        <button type="button" class="ghost" data-close>Cancel</button>
+        <button type="button" class="ghost" data-close>Close</button>
         <button type="submit" class="primary">Save</button>
       </div>
     </form>
@@ -106,6 +122,10 @@
           <option value="dontAsk">Don't ask: skip anything that would need approval</option>
         </select>
       </label>
+      <div>
+        <div class="mini-label" style="margin-bottom:6px">Board background</div>
+        <div class="backdrops" id="backdrops"></div>
+      </div>
       <p class="hint">Agents run headless, so nobody can answer a permission prompt. With the safest setting an agent may stop when it needs to run commands such as tests; "Auto" or "Full access" let it finish on its own.</p>
       <div class="dialog-actions">
         <button type="button" class="ghost" data-close>Cancel</button>
