@@ -125,12 +125,26 @@ export function startServer(opts: ServerOptions): Promise<RunningServer> {
     serveStatic(req, res).catch(() => res.writeHead(500).end("Server error"));
   });
   const wss = new WebSocketServer({ noServer: true, maxPayload: 1_000_000 });
+  const agentWss = new WebSocketServer({ noServer: true, maxPayload: 5_000_000 });
 
   server.on("upgrade", (req, socket, head) => {
     const url = new URL(req.url ?? "/", "http://localhost");
     const origin = req.headers.origin;
     const port = (server.address() as { port: number } | null)?.port;
     const own = [`http://${host}:${port}`, `http://localhost:${port}`, `http://127.0.0.1:${port}`];
+    // An agent's terminal connects with its invite. Terminals send no Origin; refusing one keeps web pages out.
+    const inviteMatch = /^\/agent\/([\w-]+)$/.exec(url.pathname);
+    if (inviteMatch) {
+      const agentId = origin ? undefined : factory.terminals?.agentFor(inviteMatch[1]!);
+      const agent = agentId ? factory.store.agents().find((a) => a.id === agentId) : undefined;
+      if (!agent) {
+        socket.write("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n");
+        socket.destroy();
+        return;
+      }
+      agentWss.handleUpgrade(req, socket, head, (ws) => factory.terminals!.attach(agent.id, agent.name, ws, { demo: factory.demo, board: factory.url ?? "" }));
+      return;
+    }
     const originOk = !origin || own.includes(origin) || (opts.allowedOrigins ?? []).includes(origin);
     if (url.pathname !== "/ws" || !originOk || !tokenMatches(url.searchParams.get("token"), opts.token)) {
       socket.write("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n");
@@ -175,6 +189,8 @@ export function startServer(opts: ServerOptions): Promise<RunningServer> {
         return toCard(await factory.moveTask(msg.taskId, msg.status));
       case "approve":
         return toCard(await factory.approve(msg.taskId));
+      case "agentInvite":
+        return factory.agentInvite(msg.agentId);
       case "message":
         return factory.message(msg.taskId, msg.text);
       case "sendBack":
@@ -261,7 +277,9 @@ export function startServer(opts: ServerOptions): Promise<RunningServer> {
             factory.store.off("log", onLog);
             if (pending) clearTimeout(pending);
             for (const ws of wss.clients) ws.terminate();
+            for (const ws of agentWss.clients) ws.terminate();
             wss.close();
+            agentWss.close();
             server.close(() => done());
           }),
       });

@@ -6,6 +6,7 @@ import { currentBranch, ensureWorktree, removeWorktree } from "./git.ts";
 import type { AgentRunner, RunEvent, RunOptions, RunResult } from "./runner.ts";
 import { feedbackPrompt, reviewPrompt, taskPrompt } from "./prompts.ts";
 import type { SkillLibrary } from "./skills.ts";
+import type { TerminalHub } from "./terminals.ts";
 import type { Store } from "./store.ts";
 import type { Agent, AgentView, Duty, RunKind, Snapshot, Task, TaskStatus } from "./types.ts";
 import { CAPABILITY_TOOLS, COLUMN_TITLES } from "./types.ts";
@@ -27,6 +28,10 @@ interface ActiveRun {
 export interface FactoryOptions {
   /** How to start the board MCP server that gives agents the board tools. Leave out to run without them. */
   mcpServer?: { command: string; args: string[] };
+  /** Agents that run in their own terminal. */
+  terminals?: TerminalHub;
+  /** The board runs pretend agents (passed on to agents' terminals). */
+  demo?: boolean;
 }
 
 /**
@@ -51,7 +56,29 @@ export class Factory {
     /** Per-agent skills. Optional so tests can leave it out. */
     readonly skills?: SkillLibrary,
     private readonly opts: FactoryOptions = {},
-  ) {}
+  ) {
+    opts.terminals?.on("change", () => this.store.emit("change"));
+  }
+
+  get terminals(): TerminalHub | undefined {
+    return this.opts.terminals;
+  }
+
+  get demo(): boolean {
+    return Boolean(this.opts.demo);
+  }
+
+  get url(): string | undefined {
+    return this.boardUrl;
+  }
+
+  /** A fresh invite for running an agent in its own terminal: the link and the command to paste. */
+  agentInvite(agentId: string): { url: string; command: string } {
+    const agent = this.store.getAgent(agentId);
+    if (!this.opts.terminals || !this.boardUrl) throw new Error("Agent terminals aren't available");
+    const url = `${this.boardUrl}/agent/${this.opts.terminals.invite(agent.id)}`;
+    return { url, command: `npx github:MahadFarooq07/SoftwareFactory agent ${url}` };
+  }
 
   /** Where the board API listens, so agents' board tools can reach it. Set by the server. */
   setBoardUrl(url: string): void {
@@ -88,6 +115,7 @@ export class Factory {
         taskId: run?.taskId,
         doing: run?.kind,
         skills: this.skills?.list(a.id) ?? [],
+        terminal: this.opts.terminals?.connected(a.id) ?? false,
       };
     });
     return { tasks: this.store.tasks(), agents, settings: this.store.settings, ...(this.notice ? { notice: this.notice } : {}) };
@@ -225,7 +253,9 @@ export class Factory {
       });
     let started: Promise<RunResult>;
     try {
-      started = task.repo ? this.prepareWorktree(task.id).then(() => this.runner.run(runOptions())) : this.runner.run(runOptions());
+      // An agent with its own terminal runs there; the rest run in the board's process.
+      const runner = this.opts.terminals?.connected(agent.id) ? this.opts.terminals.runnerFor(agent.id) : this.runner;
+      started = task.repo ? this.prepareWorktree(task.id).then(() => runner.run(runOptions())) : runner.run(runOptions());
     } catch (err) {
       started = Promise.reject(err);
     }

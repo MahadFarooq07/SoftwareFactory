@@ -288,3 +288,9 @@ button:disabled { opacity: .5; cursor: default; }
 .term-ps1 { color: #4bce97; font: 600 12.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 .term-input { flex: 1; background: transparent; border: 0; outline: 0; box-shadow: none; color: #fff; font: 12.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; padding: 4px 0; }
 .term-input::placeholder { color: #738496; }
+
+.invite { display: flex; align-items: center; gap: 8px; margin-top: 8px; padding: 8px 10px; background: #161a1d; border-radius: 8px; }
+.invite code { flex: 1; min-width: 0; color: #dee4ea; font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; overflow-wrap: anywhere; user-select: all; }
+.hint.ok { color: var(--green); font-weight: 600; }
+.chip.term-chip { background: #4bce9733; color: #baf3db; }
+.invite .mini { color: #fff; background: #ffffff1f; border: 0; }

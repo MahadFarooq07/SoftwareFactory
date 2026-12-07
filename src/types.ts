@@ -126,6 +126,8 @@ export interface AgentView extends Agent {
   /** "build" or "review" while busy. */
   doing?: RunKind;
   skills: Array<{ name: string; description: string }>;
+  /** Runs in its own terminal, connected by an invite. */
+  terminal: boolean;
 }
 
 export interface Snapshot {
