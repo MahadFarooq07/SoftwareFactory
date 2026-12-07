@@ -33,18 +33,27 @@ export class DemoRunner implements AgentRunner {
 
     const say = (text: string) => () => opts.onEvent({ type: "text", text });
     const tool = (text: string) => () => opts.onEvent({ type: "tool", text });
+    const think = (text: string) => () => opts.onEvent({ type: "thinking", text });
+    const output = (text: string) => () => opts.onEvent({ type: "output", text });
     const steps: Array<() => void> = [() => opts.onEvent({ type: "session", sessionId: opts.sessionId ?? `demo-${Date.now().toString(36)}` })];
 
     if (review) {
       const firstLook = !this.reviewed.has(id);
       this.reviewed.add(id);
-      steps.push(say(`Reviewing: ${title}`), tool("Read: NOTES.md"), tool("Bash: npm test"));
+      steps.push(
+        think(`I should check that "${title}" does what the card asks.\nFirst read the notes, then run the tests and look at the edge cases.`),
+        say(`Reviewing: ${title}`),
+        tool("Read: NOTES.md"),
+        tool("Bash: npm test"),
+        output(" ✓ 12 tests passed\n ✓ lint clean\n\nTest Files  3 passed (3)\n     Tests  12 passed (12)"),
+      );
       steps.push(() =>
         firstLook && id.charCodeAt(0) % 2 === 0
           ? act("review_request_changes", { notes: "1. Add a usage example to NOTES.md\n2. Cover the empty-input case with a test" })
           : act("review_approve", { summary: "Runs, tests pass, and it does what the card asks." }),
       );
     } else if (split) {
+      steps.push(think(`"${title}" is really ${parts.length} jobs. The first has to exist before the second can use it, so I'll split it and order them.`));
       steps.push(say(`This is two pieces of work. Splitting "${title}".`));
       steps.push(() => {
         const first = act("card_create", { title: parts[0]!.trim(), description: `Part of: ${title}` }) as { created?: string } | undefined;
@@ -52,12 +61,13 @@ export class DemoRunner implements AgentRunner {
       });
       steps.push(tool("board_view"));
     } else {
+      steps.push(think(integrating ? "All the subtasks are done. I need to merge them and check the whole thing works end to end." : resumed ? "The reviewer left notes. I'll go through them one by one." : `Plan for "${title}":\n1. Look at what is in the folder\n2. Write the code\n3. Run the tests`));
       steps.push(say(integrating ? `Putting the subtasks of "${title}" together` : resumed ? "Working through the review notes" : `Reading the card: ${title}`));
       steps.push(tool("Write: NOTES.md"), () => {
         mkdirSync(opts.cwd, { recursive: true });
         writeFileSync(path.join(opts.cwd, "NOTES.md"), `# ${title}\n\nDemo run at ${new Date().toISOString()}.\n`);
       });
-      steps.push(tool("Bash: npm test"), say("All tests pass."));
+      steps.push(tool("Bash: npm test"), output(" ✓ 8 tests passed\n\nTest Files  2 passed (2)\n     Tests  8 passed (8)\n  Duration  1.2s"), say("All tests pass."));
     }
 
     return new Promise((resolve) => {

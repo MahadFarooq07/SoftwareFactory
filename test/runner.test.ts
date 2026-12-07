@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { ClaudeCliRunner, describeTool, parseStreamLine, type RunEvent } from "../src/runner.ts";
+import { ClaudeCliRunner, clip, describeTool, parseStreamLine, type RunEvent } from "../src/runner.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -18,6 +18,36 @@ function fakeBin(): string {
 }
 
 describe("parseStreamLine", () => {
+  it("reads thinking and tool output, so the card shows them", () => {
+    const thinking = { type: "assistant", message: { content: [{ type: "thinking", thinking: " Plan first. " }, { type: "text", text: "Hi" }] } };
+    expect(parseStreamLine(JSON.stringify(thinking)).events).toEqual([
+      { type: "thinking", text: "Plan first." },
+      { type: "text", text: "Hi" },
+    ]);
+    const results = {
+      type: "user",
+      message: {
+        content: [
+          { type: "tool_result", content: "ok\n" },
+          { type: "tool_result", content: [{ type: "text", text: "boom" }], is_error: true },
+          { type: "text", text: "not a result" },
+        ],
+      },
+    };
+    expect(parseStreamLine(JSON.stringify(results)).events).toEqual([
+      { type: "output", text: "ok" },
+      { type: "output", text: "boom", error: true },
+    ]);
+  });
+
+  it("cuts long output in the middle", () => {
+    const long = "a".repeat(3000) + "b".repeat(3000);
+    const out = clip(long, 100);
+    expect(out.startsWith("a".repeat(50))).toBe(true);
+    expect(out.endsWith("b".repeat(50))).toBe(true);
+    expect(out).toContain("5900 characters cut");
+  });
+
   it("reads the session id from the init line", () => {
     expect(parseStreamLine(JSON.stringify({ type: "system", subtype: "init", session_id: "s" })).events).toEqual([
       { type: "session", sessionId: "s" },

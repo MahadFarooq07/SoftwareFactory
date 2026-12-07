@@ -197,7 +197,8 @@ export class Factory {
       if (e.type === "session") {
         if (kind === "build") this.store.mutateTask(task.id, (t) => (t.sessionId = e.sessionId));
       } else {
-        this.store.log(task.id, e.type === "stderr" ? "error" : e.type, e.text);
+        const kind = e.type === "stderr" || (e.type === "output" && e.error) ? "error" : e.type;
+        this.store.log(task.id, kind, e.text, agent.id);
       }
     };
 

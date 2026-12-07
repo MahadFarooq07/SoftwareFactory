@@ -5,7 +5,9 @@ import { createInterface } from "node:readline";
 export type RunEvent =
   | { type: "session"; sessionId: string }
   | { type: "text"; text: string }
+  | { type: "thinking"; text: string }
   | { type: "tool"; text: string }
+  | { type: "output"; text: string; error?: boolean }
   | { type: "stderr"; text: string };
 
 export interface RunOptions {
@@ -64,7 +66,17 @@ interface StreamLine {
   is_error?: boolean;
   result?: string;
   total_cost_usd?: number;
-  message?: { content?: Array<{ type: string; text?: string; name?: string; input?: Record<string, unknown> }> };
+  message?: {
+    content?: Array<{
+      type: string;
+      text?: string;
+      thinking?: string;
+      name?: string;
+      input?: Record<string, unknown>;
+      content?: string | Array<{ type: string; text?: string }>;
+      is_error?: boolean;
+    }>;
+  };
 }
 
 /** A one-line description of a tool call, for the task log. */
@@ -74,6 +86,16 @@ export function describeTool(name: string, input: Record<string, unknown> = {}):
     .find((v): v is string => typeof v === "string" && v.length > 0);
   const detail = pick ? `: ${pick.replace(/\s+/g, " ").slice(0, 160)}` : "";
   return `${name}${detail}`;
+}
+
+export const MAX_OUTPUT_CHARS = 4000;
+
+/** Keep tool output readable in the log: trimmed, and cut in the middle when it is long. */
+export function clip(text: string, max = MAX_OUTPUT_CHARS): string {
+  const t = text.trim();
+  if (t.length <= max) return t;
+  const half = Math.floor(max / 2);
+  return `${t.slice(0, half)}\n… ${t.length - max} characters cut …\n${t.slice(-half)}`;
 }
 
 /** Turn one stream-json line into log events, plus the final result if this is the last line. */
@@ -90,7 +112,15 @@ export function parseStreamLine(raw: string): { events: RunEvent[]; result?: Run
   } else if (line.type === "assistant") {
     for (const block of line.message?.content ?? []) {
       if (block.type === "text" && block.text?.trim()) events.push({ type: "text", text: block.text.trim() });
+      if (block.type === "thinking" && block.thinking?.trim()) events.push({ type: "thinking", text: block.thinking.trim() });
       if (block.type === "tool_use" && block.name) events.push({ type: "tool", text: describeTool(block.name, block.input) });
+    }
+  } else if (line.type === "user") {
+    // Tool results come back as a "user" turn.
+    for (const block of line.message?.content ?? []) {
+      if (block.type !== "tool_result") continue;
+      const text = clip(typeof block.content === "string" ? block.content : (block.content ?? []).map((c) => c.text ?? "").join("\n"));
+      if (text) events.push({ type: "output", text, error: block.is_error || undefined });
     }
   } else if (line.type === "result") {
     const ok = line.subtype === "success" && !line.is_error;
