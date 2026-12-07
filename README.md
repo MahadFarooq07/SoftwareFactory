@@ -17,6 +17,12 @@ npx github:MahadFarooq07/SoftwareFactory --demo   # fake agents, no Claude Code 
 
 The board opens at http://127.0.0.1:4141. Press Ctrl+C to stop.
 
+## Agents work as a team
+
+- **Builders** take To do cards. A big card gets split into subtasks with an order (the API before the UI); free agents build them in parallel, and the parent card waits, then gets put together at the end.
+- **Reviewers** take finished cards in Review. They run the work and either approve it or send it back with notes, and the builder continues its own session. Approved subtasks go to Done on their own; you give the final OK on the main card (or turn on auto-approve in Settings).
+- Agents do this through **board tools** (a small MCP server the board starts for each run): view the board, create and order cards, move and comment on cards, record a pull request, approve or request changes.
+
 ## How it works
 
 - `npx` starts a local server that serves the board and talks to it over a WebSocket.

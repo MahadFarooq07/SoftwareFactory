@@ -16,6 +16,10 @@ export interface RunOptions {
   model?: string;
   /** A Claude Code plugin folder (the agent's skills) to load for this run. */
   pluginDir?: string;
+  /** An MCP config file with the board server, whose tools are pre-approved. */
+  mcpConfig?: string;
+  /** This run's board token. The demo runner uses it to act on the board directly. */
+  boardToken?: string;
   permissionMode: string;
   signal: AbortSignal;
   onEvent: (event: RunEvent) => void;
@@ -126,11 +130,12 @@ export class ClaudeCliRunner implements AgentRunner {
     this.useApiKey = opts.useApiKey ?? false;
   }
 
-  buildArgs(opts: Pick<RunOptions, "sessionId" | "model" | "permissionMode" | "pluginDir">): string[] {
+  buildArgs(opts: Pick<RunOptions, "sessionId" | "model" | "permissionMode" | "pluginDir" | "mcpConfig">): string[] {
     const args = ["-p", "--output-format", "stream-json", "--verbose", "--permission-mode", opts.permissionMode];
     if (opts.model) args.push("--model", opts.model);
     if (opts.sessionId) args.push("--resume", opts.sessionId);
     if (opts.pluginDir) args.push("--plugin-dir", opts.pluginDir);
+    if (opts.mcpConfig) args.push("--mcp-config", opts.mcpConfig, "--allowedTools", "mcp__board");
     for (const a of args) {
       if (!a || UNSAFE_ARG.test(a)) throw new Error(`Unsafe CLI argument: ${a}`);
     }

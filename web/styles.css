@@ -178,6 +178,20 @@ button:disabled { opacity: .5; cursor: default; }
 .meta { display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; font-size: 12.5px; color: var(--muted); margin: 0; }
 .meta dd { margin: 0; color: var(--text); overflow-wrap: anywhere; }
 .meta code { font-size: 12px; background: var(--hover); padding: 1px 5px; border-radius: 4px; }
+.linked-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.linked { display: grid; grid-template-columns: 10px 1fr auto; gap: 10px; align-items: center; background: #fff; border-radius: 6px; padding: 7px 10px; box-shadow: var(--card-shadow); cursor: pointer; }
+.linked:hover { box-shadow: inset 0 0 0 2px var(--focus); }
+.dot-s { width: 10px; height: 10px; border-radius: 3px; }
+.dot-s.col-todo { background: #8590a2; }
+.dot-s.col-in_progress { background: #579dff; }
+.dot-s.col-review { background: var(--yellow-bg); }
+.dot-s.col-done { background: var(--green-bg); }
+.pr-link { color: var(--blue); overflow-wrap: anywhere; }
+.duties { display: flex; gap: 16px; }
+.duties label { flex-direction: row; align-items: center; gap: 6px; font-weight: 500; color: var(--text); }
+.duties input { box-shadow: none; }
+.check { flex-direction: row !important; align-items: center; gap: 8px !important; font-weight: 500 !important; color: var(--text) !important; }
+.check input { box-shadow: none !important; width: 16px; height: 16px; }
 .back-side { display: flex; flex-direction: column; gap: 8px; }
 .back-side button { width: 100%; text-align: left; }
 .back-side .mini-label { margin-top: 8px; }

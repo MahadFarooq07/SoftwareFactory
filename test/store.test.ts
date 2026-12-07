@@ -6,9 +6,13 @@ import { MAX_LOG_ENTRIES, Store, slugify } from "../src/store.ts";
 import { settings } from "./helpers.ts";
 
 describe("Store", () => {
-  it("starts with two agents and an empty board", () => {
+  it("starts with two builders, a reviewer and an empty board", () => {
     const s = Store.open(undefined, { ...settings });
-    expect(s.agents().map((a) => a.name)).toEqual(["Ada", "Linus"]);
+    expect(s.agents().map((a) => [a.name, a.duties])).toEqual([
+      ["Ada", ["build"]],
+      ["Linus", ["build"]],
+      ["Grace", ["review"]],
+    ]);
     expect(s.tasks()).toEqual([]);
   });
 
@@ -39,7 +43,7 @@ describe("Store", () => {
 
     const b = Store.open(file, { ...settings });
     expect(b.getTask(t.id).description).toBe("please");
-    expect(b.agents().map((x) => x.name)).toEqual(["Ada", "Linus", "Grace"]);
+    expect(b.agents().map((x) => x.name)).toEqual(["Ada", "Linus", "Grace", "Grace"]);
   });
 
   it("puts tasks that were mid-run back in To do after a restart", () => {

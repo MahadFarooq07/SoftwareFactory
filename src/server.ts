@@ -66,6 +66,10 @@ export function startServer(opts: ServerOptions): Promise<RunningServer> {
 
   const serveStatic = async (req: IncomingMessage, res: ServerResponse) => {
     const url = new URL(req.url ?? "/", "http://localhost");
+    if (url.pathname === "/api/agent") {
+      await handleAgent(req, res);
+      return;
+    }
     if (url.pathname === "/api/health") {
       res.writeHead(200, { "content-type": "application/json" });
       res.end(JSON.stringify({ ok: true, version: opts.version }));
@@ -88,6 +92,31 @@ export function startServer(opts: ServerOptions): Promise<RunningServer> {
       res.end(body);
     } catch {
       res.writeHead(404).end("Not found");
+    }
+  };
+
+  /** Board tools for agents: POST {action, args} with the run's token. Used by the board MCP server. */
+  const handleAgent = async (req: IncomingMessage, res: ServerResponse) => {
+    const reply = (status: number, body: unknown) => {
+      res.writeHead(status, { "content-type": "application/json" });
+      res.end(JSON.stringify(body));
+    };
+    // Browsers send an Origin header; agents don't. Refusing it keeps web pages out.
+    if (req.method !== "POST" || req.headers.origin) return reply(403, { error: "Forbidden" });
+    const auth = /^Bearer (.+)$/.exec(req.headers.authorization ?? "")?.[1];
+    if (!auth) return reply(401, { error: "Missing run token" });
+    let raw = "";
+    for await (const chunk of req) {
+      raw += chunk;
+      if (raw.length > 200_000) return reply(413, { error: "Too large" });
+    }
+    try {
+      const body = JSON.parse(raw || "{}") as { action?: unknown; args?: unknown };
+      if (typeof body.action !== "string") throw new Error("action is required");
+      const args = body.args && typeof body.args === "object" ? (body.args as Record<string, unknown>) : {};
+      reply(200, { ok: true, result: factory.agentAction(auth, body.action, args) });
+    } catch (err) {
+      reply(400, { ok: false, error: (err as Error).message });
     }
   };
 
@@ -144,9 +173,11 @@ export function startServer(opts: ServerOptions): Promise<RunningServer> {
       case "moveTask":
         return toCard(await factory.moveTask(msg.taskId, msg.status));
       case "approve":
-        return toCard(factory.approve(msg.taskId));
+        return toCard(await factory.approve(msg.taskId));
       case "sendBack":
-        return toCard(factory.sendBack(msg.taskId, msg.notes));
+        return toCard(await factory.sendBack(msg.taskId, msg.notes));
+      case "requestReview":
+        return toCard(factory.requestReview(msg.taskId));
       case "cancel":
         return factory.cancel(msg.taskId);
       case "deleteTask":
@@ -170,6 +201,7 @@ export function startServer(opts: ServerOptions): Promise<RunningServer> {
         const patch: Parameters<typeof factory.store.updateSettings>[0] = {};
         if (msg.workspaceRoot?.trim()) patch.workspaceRoot = path.resolve(msg.workspaceRoot.trim());
         if (msg.permissionMode) patch.permissionMode = msg.permissionMode;
+        if (msg.autoApprove !== undefined) patch.autoApprove = msg.autoApprove;
         return factory.store.updateSettings(patch);
       }
     }
@@ -200,6 +232,7 @@ export function startServer(opts: ServerOptions): Promise<RunningServer> {
     server.once("error", reject);
     server.listen(opts.port ?? 4141, host, () => {
       const port = (server.address() as { port: number }).port;
+      factory.setBoardUrl(`http://${host === "0.0.0.0" ? "127.0.0.1" : host}:${port}`);
       resolve({
         url: `http://${host === "0.0.0.0" ? "127.0.0.1" : host}:${port}`,
         port,

@@ -2,17 +2,27 @@ import { EventEmitter } from "node:events";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
-import type { Agent, BoardState, LogEntry, LogKind, Settings, Task, TaskStatus } from "./types.ts";
+import type { Agent, BoardState, Duty, LogEntry, LogKind, Settings, Task, TaskStatus } from "./types.ts";
 import { COLUMNS } from "./types.ts";
 
 export const MAX_LOG_ENTRIES = 400;
 const SAVE_DELAY_MS = 150;
 
+export const REVIEWER_PERSONA =
+  "You are a senior code reviewer. You check that the work does what the card asks, that it runs, and that tests cover it. You are specific and kind, and you only block on real problems.";
+
 export function defaultAgents(): Agent[] {
   return [
-    { id: "agent-1", name: "Ada", model: "", role: "", paused: false },
-    { id: "agent-2", name: "Linus", model: "", role: "", paused: false },
+    { id: "agent-1", name: "Ada", model: "", role: "", paused: false, duties: ["build"] },
+    { id: "agent-2", name: "Linus", model: "", role: "", paused: false, duties: ["build"] },
+    { id: "agent-3", name: "Grace", model: "", role: REVIEWER_PERSONA, paused: false, duties: ["review"] },
   ];
+}
+
+const DUTIES: Duty[] = ["build", "review"];
+export function cleanDuties(d: unknown): Duty[] {
+  const list = Array.isArray(d) ? d.filter((x): x is Duty => DUTIES.includes(x as Duty)) : [];
+  return list.length ? [...new Set(list)] : ["build"];
 }
 
 export function emptyState(settings: Settings): BoardState {
@@ -56,6 +66,9 @@ export class Store extends EventEmitter {
         if (parsed && parsed.version === 1 && Array.isArray(parsed.tasks)) {
           state = { ...parsed, settings: { ...settings, ...parsed.settings } };
           if (!Array.isArray(state.agents) || state.agents.length === 0) state.agents = defaultAgents();
+          // Fill fields added in later versions.
+          for (const a of state.agents) a.duties = cleanDuties(a.duties);
+          for (const t of state.tasks) t.dependsOn = Array.isArray(t.dependsOn) ? t.dependsOn : [];
         }
       } catch {
         // no file yet, or unreadable: start fresh
@@ -106,11 +119,16 @@ export class Store extends EventEmitter {
     return a;
   }
 
-  createTask(input: { title: string; description?: string; workspace?: string }): Task {
+  createTask(input: { title: string; description?: string; workspace?: string; parentId?: string; dependsOn?: string[] }): Task {
     const title = input.title.trim();
     if (!title) throw new Error("A task needs a title");
     const id = randomUUID().slice(0, 8);
-    const workspace = input.workspace?.trim()
+    const parent = input.parentId ? this.getTask(input.parentId) : undefined;
+    const dependsOn = [...new Set(input.dependsOn ?? [])];
+    for (const dep of dependsOn) this.getTask(dep); // must exist
+    const workspace = parent
+      ? parent.workspace
+      : input.workspace?.trim()
       ? path.resolve(input.workspace.trim())
       : path.join(this.state.settings.workspaceRoot, `${slugify(title)}-${id}`);
     const task: Task = {
@@ -119,6 +137,8 @@ export class Store extends EventEmitter {
       description: (input.description ?? "").trim(),
       status: "todo",
       workspace,
+      parentId: parent?.id,
+      dependsOn,
       runs: [],
       log: [],
       createdAt: now(),
@@ -163,6 +183,10 @@ export class Store extends EventEmitter {
     const i = this.state.tasks.findIndex((x) => x.id === id);
     if (i === -1) throw new Error(`No task with id ${id}`);
     this.state.tasks.splice(i, 1);
+    for (const t of this.state.tasks) {
+      t.dependsOn = t.dependsOn.filter((d) => d !== id);
+      if (t.parentId === id) t.parentId = undefined;
+    }
     this.changed();
   }
 
@@ -181,7 +205,7 @@ export class Store extends EventEmitter {
     return entry;
   }
 
-  addAgent(input: { name: string; model?: string; role?: string }): Agent {
+  addAgent(input: { name: string; model?: string; role?: string; duties?: Duty[] }): Agent {
     const name = input.name.trim();
     if (!name) throw new Error("An agent needs a name");
     const agent: Agent = {
@@ -190,6 +214,7 @@ export class Store extends EventEmitter {
       model: (input.model ?? "").trim(),
       role: (input.role ?? "").trim(),
       paused: false,
+      duties: cleanDuties(input.duties),
     };
     this.state.agents.push(agent);
     this.changed();
@@ -205,6 +230,7 @@ export class Store extends EventEmitter {
     if (patch.model !== undefined) a.model = patch.model.trim();
     if (patch.role !== undefined) a.role = patch.role.trim();
     if (patch.paused !== undefined) a.paused = patch.paused;
+    if (patch.duties !== undefined) a.duties = cleanDuties(patch.duties);
     this.changed();
     return a;
   }

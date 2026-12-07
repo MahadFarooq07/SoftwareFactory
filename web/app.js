@@ -260,16 +260,33 @@ function icon(/** @type {keyof typeof ICONS} */ name, /** @type {string|number} 
 }
 
 /** The labels a card shows: where it stands, plus the agent's model. */
+/** Cards this one waits for that are not Done yet. */
+const blockersOf = (/** @type {any} */ t) => (t.dependsOn ?? []).map(taskById).filter((/** @type {any} */ d) => d && d.status !== "done");
+const childrenOf = (/** @type {any} */ t) => state.tasks.filter((c) => c.parentId === t.id);
+const lastBuild = (/** @type {any} */ t) => t.runs.filter((/** @type {any} */ r) => r.kind !== "review").at(-1);
+
+/** The labels a card shows: where it stands in the team's flow. */
 function labelsFor(/** @type {any} */ t) {
   const run = t.runs.at(-1);
+  const build = lastBuild(t);
+  const reviewer = agentById(t.review?.agentId)?.name ?? "reviewer";
   const out = [];
-  if (t.status === "in_progress") out.push(["blue", "Running"]);
-  if (t.status === "review" && run?.outcome === "success") out.push(["green", "Ready for review"]);
-  if (t.status === "review" && run?.outcome === "error") out.push(["red", "Failed"]);
-  if (t.status === "review" && run?.outcome === "cancelled") out.push(["gray", "Stopped"]);
-  if (t.status === "todo" && t.feedback) out.push(["orange", "Changes requested"]);
-  if (t.status === "todo" && !t.feedback && t.runs.length) out.push(["yellow", "Queued again"]);
-  if (t.status === "done") out.push(["green", "Approved"]);
+  const blockers = blockersOf(t);
+  const kids = childrenOf(t);
+  if (t.status === "in_progress") out.push(["blue", kids.length && !blockers.length ? "Integrating" : "Building"]);
+  if (t.status === "todo" && blockers.length) out.push(["purple", kids.length && blockers.every((/** @type {any} */ b) => b.parentId === t.id) ? `Waiting on ${blockers.length} subtask${blockers.length === 1 ? "" : "s"}` : `Waiting on ${blockers.length} card${blockers.length === 1 ? "" : "s"}`]);
+  if (t.status === "todo" && t.feedback) out.push(["orange", t.review?.verdict === "changes" ? `Changes from ${reviewer}` : "Changes requested"]);
+  if (t.status === "review") {
+    if (t.agentId) out.push(["sky", `${agentById(t.agentId)?.name ?? "Agent"} reviewing`]);
+    else if (t.needsReview) out.push(["sky", "Waiting for reviewer"]);
+    else if (t.review?.verdict === "approved" && run?.kind === "review") out.push(["green", `Approved by ${reviewer}`]);
+    else if (build?.outcome === "error") out.push(["red", "Failed"]);
+    else if (build?.outcome === "cancelled" || run?.outcome === "cancelled") out.push(["gray", "Stopped"]);
+    else out.push(["yellow", "Needs your review"]);
+  }
+  if (t.status === "done") out.push(["green", "Done"]);
+  if (t.parentId) out.push(["gray", "Subtask"]);
+  if (t.prUrl) out.push(["purple", "PR"]);
   return out;
 }
 
@@ -395,7 +412,8 @@ function renderAgents() {
   list.replaceChildren(
     ...state.agents.map((a) => {
       const task = taskById(a.taskId);
-      const status = a.paused ? "Paused" : a.busy ? `Working on ${task?.title ?? "a task"}` : "Idle";
+      const duty = a.duties?.includes("review") ? (a.duties.includes("build") ? "Builds and reviews" : "Reviewer") : "Builder";
+      const status = a.paused ? "Paused" : a.busy ? `${a.doing === "review" ? "Reviewing" : "Building"} ${task?.title ?? "a card"}` : `Idle · ${duty}`;
       return h(
         "li",
         {
@@ -523,14 +541,18 @@ function renderDrawer() {
   const desc = h("textarea", { class: "desc-input", rows: "4", placeholder: "Add a more detailed description for the agent…", "aria-label": "Description" }, t.description);
   desc.addEventListener("change", () => act({ type: "updateTask", taskId: t.id, description: /** @type {HTMLTextAreaElement} */ (desc).value }));
 
-  const side = [h("div", { class: "mini-label" }, "Actions")];
+  const side = [];
   if (t.status === "in_progress") side.push(h("button", { class: "ghost", onclick: () => act({ type: "cancel", taskId: t.id }) }, "■  Stop agent"));
   if (t.status === "review") {
     side.push(h("button", { class: "success", onclick: () => act({ type: "approve", taskId: t.id }) }, "✓  Approve"));
+    if (!t.needsReview && !t.agentId && state.agents.some((a) => a.duties?.includes("review") && !a.paused)) {
+      side.push(h("button", { class: "ghost", onclick: () => act({ type: "requestReview", taskId: t.id }) }, "👀  Ask a reviewer"));
+    }
     side.push(h("button", { class: "ghost", onclick: () => act({ type: "moveTask", taskId: t.id, status: "todo" }) }, "↻  Run again"));
   }
   if (t.status === "done") side.push(h("button", { class: "ghost", onclick: () => act({ type: "moveTask", taskId: t.id, status: "review" }) }, "↩  Reopen"));
   if (t.status === "todo" && t.runs.length === 0) side.push(h("p", { class: "hint" }, "Waiting for a free agent."));
+  if (side.length) side.unshift(h("div", { class: "mini-label" }, "Actions"));
   side.push(h("div", { class: "mini-label" }, "Move"));
   for (const c of COLUMNS) {
     if (c.id === t.status || c.id === "in_progress") continue;
@@ -583,6 +605,29 @@ function renderDrawer() {
       ? h("section", { class: "section" }, h("h3", {}, run.outcome === "error" ? "What went wrong" : "Agent's summary"), h("div", { class: `summary${run.outcome === "error" ? " err" : ""}` }, run.summary))
       : null;
 
+  const linkCard = (/** @type {any} */ c) =>
+    h("li", { class: "linked", onclick: () => openDrawer(c.id) }, h("span", { class: `dot-s col-${c.status}` }), h("span", {}, c.title), h("span", { class: "hint" }, COLUMNS.find((x) => x.id === c.status)?.title ?? ""));
+  const kids = childrenOf(t);
+  const blockers = blockersOf(t).filter((/** @type {any} */ b) => b.parentId !== t.id);
+  const parent = taskById(t.parentId);
+  const reviewerName = agentById(t.review?.agentId)?.name ?? "Reviewer";
+  const teamwork = [
+    parent ? h("section", { class: "section" }, h("h3", {}, "Part of"), h("ul", { class: "linked-list" }, linkCard(parent))) : null,
+    kids.length
+      ? h("section", { class: "section" }, h("h3", {}, "Subtasks", h("span", { class: "right" }, `${kids.filter((/** @type {any} */ k) => k.status === "done").length} of ${kids.length} done`)), h("ul", { class: "linked-list" }, kids.map(linkCard)))
+      : null,
+    blockers.length ? h("section", { class: "section" }, h("h3", {}, "Waiting on"), h("ul", { class: "linked-list" }, blockers.map(linkCard))) : null,
+    t.prUrl ? h("section", { class: "section" }, h("h3", {}, "Pull request"), h("a", { href: t.prUrl, target: "_blank", rel: "noopener noreferrer", class: "pr-link" }, t.prUrl)) : null,
+    t.review
+      ? h(
+          "section",
+          { class: "section" },
+          h("h3", {}, t.review.verdict === "approved" ? `${reviewerName} approved` : `${reviewerName} requested changes`, h("span", { class: "right" }, ago(t.review.at))),
+          h("div", { class: `summary${t.review.verdict === "changes" ? " err" : ""}` }, t.review.notes),
+        )
+      : null,
+  ].filter(Boolean);
+
   const logBox = h("div", { class: "log", id: "log" });
   const labels = labelsFor(t);
   const who = agent ?? lastAgent;
@@ -610,6 +655,7 @@ function renderDrawer() {
           ),
           h("section", { class: "section" }, h("h3", {}, "Description"), desc),
           summary ?? "",
+          ...teamwork,
           sendBack ?? "",
           h(
             "section",
@@ -725,6 +771,9 @@ function openAgentDialog(/** @type {any} */ agent) {
   if (agent?.model && ![...model.options].some((o) => o.value === agent.model)) model.append(h("option", { value: agent.model }, agent.model));
   model.value = agent?.model ?? "";
   /** @type {HTMLTextAreaElement} */ (els.namedItem("role")).value = agent?.role ?? "";
+  const duties = agent?.duties ?? ["build"];
+  /** @type {HTMLInputElement} */ (els.namedItem("duty-build")).checked = duties.includes("build");
+  /** @type {HTMLInputElement} */ (els.namedItem("duty-review")).checked = duties.includes("review");
   const actions = agentForm.querySelector(".dialog-actions");
   actions?.querySelector(".danger")?.remove();
   if (agent) {
@@ -782,7 +831,9 @@ $("#skill-file").addEventListener("change", async (e) => {
 agentForm.addEventListener("submit", async (e) => {
   e.preventDefault();
   const f = new FormData(agentForm);
-  const body = { name: String(f.get("name") ?? ""), model: String(f.get("model") ?? ""), role: String(f.get("role") ?? "") };
+  const duties = [f.get("duty-build") ? "build" : null, f.get("duty-review") ? "review" : null].filter(Boolean);
+  if (!duties.length) return toast("Pick at least one thing this agent does.", true);
+  const body = { name: String(f.get("name") ?? ""), model: String(f.get("model") ?? ""), role: String(f.get("role") ?? ""), duties };
   if (editingAgentId) {
     if (await act({ type: "updateAgent", agentId: editingAgentId, ...body })) {
       agentDialog.close();
@@ -825,7 +876,12 @@ function renderBackdrops() {
 settingsForm.addEventListener("submit", async (e) => {
   e.preventDefault();
   const f = new FormData(settingsForm);
-  const ok = await act({ type: "updateSettings", workspaceRoot: String(f.get("workspaceRoot") ?? ""), permissionMode: String(f.get("permissionMode") ?? "") });
+  const ok = await act({
+    type: "updateSettings",
+    workspaceRoot: String(f.get("workspaceRoot") ?? ""),
+    permissionMode: String(f.get("permissionMode") ?? ""),
+    autoApprove: f.get("autoApprove") === "on",
+  });
   if (ok) {
     settingsDialog.close();
     toast("Settings saved.");
@@ -837,7 +893,8 @@ $("#drawer").addEventListener("click", closeDrawer);
 $("#add-agent").addEventListener("click", () => openAgentDialog(null));
 $("#open-settings").addEventListener("click", () => {
   /** @type {HTMLInputElement} */ (settingsForm.elements.namedItem("workspaceRoot")).value = state.settings.workspaceRoot ?? "";
-  /** @type {HTMLSelectElement} */ (settingsForm.elements.namedItem("permissionMode")).value = state.settings.permissionMode ?? "acceptEdits";
+  /** @type {HTMLSelectElement} */ (settingsForm.elements.namedItem("permissionMode")).value = state.settings.permissionMode ?? "auto";
+  /** @type {HTMLInputElement} */ (settingsForm.elements.namedItem("autoApprove")).checked = Boolean(state.settings.autoApprove);
   renderBackdrops();
   settingsDialog.showModal();
 });

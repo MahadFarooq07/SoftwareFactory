@@ -3,8 +3,10 @@ import { Factory } from "../src/factory.ts";
 import { Store } from "../src/store.ts";
 import { ControlledRunner, FakeRunner, settings } from "./helpers.ts";
 
+/** Two builders and no reviewer, so cards stop in Review. Teamwork tests add the reviewer back. */
 function setup(runner = new FakeRunner()) {
   const store = Store.open(undefined, { ...settings });
+  store.removeAgent("agent-3");
   const factory = new Factory(store, runner);
   return { store, factory, runner };
 }
@@ -37,9 +39,10 @@ describe("Factory", () => {
     await factory.idle();
 
     const call = runner.calls[0]!;
-    expect(call.prompt).toContain("# Task: Fizzbuzz");
+    expect(call.prompt).toContain(`# Card ${task.id}: Fizzbuzz`);
     expect(call.prompt).toContain("Print 1 to 100");
-    expect(call.prompt).toContain("You write Rust only");
+    expect(call.prompt).toContain("# Your persona\nYou write Rust only");
+    expect(call.prompt).not.toContain("board tools"); // no MCP server in tests
     expect(call.model).toBe("sonnet");
     expect(call.cwd).toBe(task.workspace);
     expect(call.sessionId).toBeUndefined();
@@ -87,7 +90,7 @@ describe("Factory", () => {
     const t = factory.createTask({ title: "Landing page" });
     await factory.idle();
 
-    factory.sendBack(t.id, "Make the button blue");
+    await factory.sendBack(t.id, "Make the button blue");
     await factory.idle();
 
     const second = runner.calls[1]!;
@@ -104,7 +107,7 @@ describe("Factory", () => {
     factory.start();
     const t = factory.createTask({ title: "x" });
     await factory.idle();
-    factory.approve(t.id);
+    await factory.approve(t.id);
     expect(store.getTask(t.id).status).toBe("done");
   });
 
@@ -191,5 +194,6 @@ describe("Factory", () => {
     const task = store.getTask(t.id);
     expect(task.sessionId).toBe("abc");
     expect(task.log.map((l) => l.kind)).toEqual(["info", "info", "text", "tool", "result"]);
+    expect(task.runs[0]!.kind).toBe("build");
   });
 });

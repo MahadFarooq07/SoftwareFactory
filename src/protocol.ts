@@ -1,4 +1,4 @@
-import type { Agent, LogEntry, Settings, Snapshot, Task, TaskStatus } from "./types.ts";
+import type { Agent, Duty, LogEntry, Settings, Snapshot, Task, TaskStatus } from "./types.ts";
 import { COLUMNS } from "./types.ts";
 
 /** A task as the board sees it: without its log, which is fetched on demand. */
@@ -9,17 +9,18 @@ export type ClientMessage =
   | { type: "updateTask"; taskId: string; title?: string; description?: string }
   | { type: "moveTask"; taskId: string; status: TaskStatus }
   | { type: "approve"; taskId: string }
+  | { type: "requestReview"; taskId: string }
   | { type: "sendBack"; taskId: string; notes: string }
   | { type: "cancel"; taskId: string }
   | { type: "deleteTask"; taskId: string }
   | { type: "getLog"; taskId: string }
-  | { type: "addAgent"; name: string; model?: string; role?: string }
-  | { type: "updateAgent"; agentId: string; name?: string; model?: string; role?: string; paused?: boolean }
+  | { type: "addAgent"; name: string; model?: string; role?: string; duties?: Duty[] }
+  | { type: "updateAgent"; agentId: string; name?: string; model?: string; role?: string; paused?: boolean; duties?: Duty[] }
   | { type: "removeAgent"; agentId: string }
   | { type: "addSkill"; agentId: string; fileName: string; content: string }
   | { type: "removeSkill"; agentId: string; name: string }
   | { type: "getSkill"; agentId: string; name: string }
-  | { type: "updateSettings"; workspaceRoot?: string; permissionMode?: Settings["permissionMode"] };
+  | { type: "updateSettings"; workspaceRoot?: string; permissionMode?: Settings["permissionMode"]; autoApprove?: boolean };
 
 /** Every client message carries an id, echoed back in its ack. */
 export type ClientEnvelope = ClientMessage & { id: string };
@@ -49,6 +50,14 @@ function model(o: Record<string, unknown>): string | undefined {
   const m = str(o, "model", false, 100);
   if (m && !MODEL.test(m)) throw new Error("Model must be a name like opus, sonnet or claude-opus-5-5");
   return m;
+}
+
+function duties(o: Record<string, unknown>): Duty[] | undefined {
+  if (o.duties === undefined) return undefined;
+  if (!Array.isArray(o.duties) || !o.duties.length || !o.duties.every((d) => d === "build" || d === "review")) {
+    throw new Error('duties must be a list of "build" and/or "review"');
+  }
+  return o.duties as Duty[];
 }
 
 const PERMISSION_MODES: Settings["permissionMode"][] = ["acceptEdits", "bypassPermissions", "auto", "dontAsk"];
@@ -93,6 +102,7 @@ export function parseClientMessage(raw: string): ClientEnvelope {
       return { id, type: "moveTask", taskId: taskId(), status };
     }
     case "approve":
+    case "requestReview":
     case "cancel":
     case "deleteTask":
     case "getLog":
@@ -100,7 +110,7 @@ export function parseClientMessage(raw: string): ClientEnvelope {
     case "sendBack":
       return { id, type: "sendBack", taskId: taskId(), notes: str(o, "notes", true)! };
     case "addAgent":
-      return { id, type: "addAgent", name: str(o, "name", true, 60)!, model: model(o), role: str(o, "role", false, 20_000) };
+      return { id, type: "addAgent", name: str(o, "name", true, 60)!, model: model(o), role: str(o, "role", false, 20_000), duties: duties(o) };
     case "updateAgent": {
       if (o.paused !== undefined && typeof o.paused !== "boolean") throw new Error("paused must be true or false");
       return {
@@ -111,6 +121,7 @@ export function parseClientMessage(raw: string): ClientEnvelope {
         model: model(o),
         role: str(o, "role", false, 20_000),
         paused: o.paused as boolean | undefined,
+        duties: duties(o),
       };
     }
     case "removeAgent":
@@ -123,7 +134,8 @@ export function parseClientMessage(raw: string): ClientEnvelope {
     case "updateSettings": {
       const permissionMode = str(o, "permissionMode", false, 40) as Settings["permissionMode"] | undefined;
       if (permissionMode && !PERMISSION_MODES.includes(permissionMode)) throw new Error(`Unknown permission mode: ${permissionMode}`);
-      return { id, type: "updateSettings", workspaceRoot: str(o, "workspaceRoot", false, 1000), permissionMode };
+      if (o.autoApprove !== undefined && typeof o.autoApprove !== "boolean") throw new Error("autoApprove must be true or false");
+      return { id, type: "updateSettings", workspaceRoot: str(o, "workspaceRoot", false, 1000), permissionMode, autoApprove: o.autoApprove as boolean | undefined };
     }
     default:
       throw new Error(`Unknown message type: ${String(o.type)}`);

@@ -9,7 +9,7 @@ export const COLUMN_TITLES: Record<TaskStatus, string> = {
   done: "Done",
 };
 
-export type LogKind = "info" | "text" | "tool" | "result" | "error" | "user";
+export type LogKind = "info" | "text" | "tool" | "result" | "error" | "user" | "comment";
 
 export interface LogEntry {
   at: string;
@@ -17,8 +17,12 @@ export interface LogEntry {
   text: string;
 }
 
+/** What a run is for: building the card, or reviewing someone else's work on it. */
+export type RunKind = "build" | "review";
+
 export interface RunRecord {
   agentId: string;
+  kind?: RunKind;
   startedAt: string;
   endedAt?: string;
   outcome?: "success" | "error" | "cancelled";
@@ -37,8 +41,18 @@ export interface Task {
   workspace: string;
   /** Claude Code session, so a send-back continues the same conversation. */
   sessionId?: string;
-  /** Notes from the human for the next run (set by "send back"). */
+  /** Notes for the next build run, from a person or a reviewer agent. */
   feedback?: string;
+  /** The card this one was split from. */
+  parentId?: string;
+  /** Cards that must be Done before an agent starts this one. */
+  dependsOn: string[];
+  /** Set when a build finishes and a reviewer agent should look at it. */
+  needsReview?: boolean;
+  /** The latest review by an agent. */
+  review?: { agentId: string; verdict: "approved" | "changes"; notes: string; at: string };
+  /** Pull request for this card's work, if the agent opened one. */
+  prUrl?: string;
   runs: RunRecord[];
   log: LogEntry[];
   createdAt: string;
@@ -54,13 +68,19 @@ export interface Agent {
   role: string;
   /** Paused agents pick up no new work. */
   paused: boolean;
+  /** What this agent picks up: To do cards to build, Review cards to review, or both. */
+  duties: Duty[];
 }
+
+export type Duty = "build" | "review";
 
 export interface Settings {
   /** New task workspaces are created under this folder. */
   workspaceRoot: string;
   /** Passed to `claude --permission-mode`. */
   permissionMode: "acceptEdits" | "bypassPermissions" | "auto" | "dontAsk";
+  /** When a reviewer agent approves, move the card to Done without waiting for a person. */
+  autoApprove: boolean;
 }
 
 export interface BoardState {
@@ -74,6 +94,8 @@ export interface BoardState {
 export interface AgentView extends Agent {
   busy: boolean;
   taskId?: string;
+  /** "build" or "review" while busy. */
+  doing?: RunKind;
   skills: Array<{ name: string; description: string }>;
 }
 

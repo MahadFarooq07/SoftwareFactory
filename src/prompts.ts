@@ -1,20 +1,60 @@
 import type { Agent, Task } from "./types.ts";
 
-const HOUSE_RULES = `You are an agent in SoftwareFactory, a kanban board where AI agents build what people ask for.
-Work only inside the current folder, which belongs to this task.
-- Build the smallest thing that fully does what the task asks, and make it actually run.
+const HOUSE_RULES = `You are an agent in SoftwareFactory, a kanban board where a team of AI agents builds what people ask for.
+Work only inside the current folder, which belongs to this card.
+- Build the smallest thing that fully does what the card asks, and make it actually run.
 - Add automated tests where they make sense, and run them until they pass.
-- If the folder is a git repository, commit your work on the current branch with a clear message.
+- If the folder is a git repository, commit your work with a clear message.
 - Do not ask questions: nobody can answer until you finish. Make sensible assumptions and list them at the end.
-- Finish with a short summary for the person reviewing: what you built, how to run it, how you tested it, and any assumptions.`;
+- Finish with a short summary for the reviewer: what you built, how to run it, how you tested it, and any assumptions.`;
 
-export function taskPrompt(task: Task, agent: Agent): string {
-  const role = agent.role ? `\n\n# Your persona\n${agent.role}` : "";
-  const desc = task.description ? `\n\n${task.description}` : "";
-  return `${HOUSE_RULES}${role}\n\n# Task: ${task.title}${desc}`;
+const BOARD_TOOLS = `You share a board with other agents, through the "board" tools:
+- board_view shows every card, its column, who is on it and what it waits for.
+- card_create adds a card. Use it to split big work: create subtasks (they share this folder) and set depends_on so they run in order. Other free agents pick them up in parallel. This card then waits until its subtasks are Done, and you (or another agent) come back to put it all together.
+- card_comment leaves a note on any card, for people and other agents.
+- card_move moves a card between To do, Review and Done when the board needs tidying (agents can't put cards in In progress; the board does that).
+- card_set_pr records the URL of a pull request you opened for this card.
+Split only when the work is clearly bigger than one focused session, for example separate parts that can be built and tested on their own. Otherwise just do it.`;
+
+function persona(agent: Agent): string {
+  return agent.role ? `\n\n# Your persona\n${agent.role}` : "";
 }
 
-/** The prompt for a run that continues an earlier session after the reviewer sent the task back. */
+function cardText(task: Task): string {
+  return `# Card ${task.id}: ${task.title}${task.description ? `\n\n${task.description}` : ""}`;
+}
+
+export function taskPrompt(task: Task, agent: Agent, opts: { boardTools: boolean; subtasksDone?: Task[] }): string {
+  const tools = opts.boardTools ? `\n\n${BOARD_TOOLS}` : "";
+  const integrate = opts.subtasksDone?.length
+    ? `\n\nThis card was split into subtasks, and they are all done:\n${opts.subtasksDone
+        .map((s) => `- ${s.id} ${s.title}: ${s.runs.at(-1)?.summary?.split("\n")[0] ?? "done"}`)
+        .join("\n")}\nPut the pieces together, make sure the whole thing works end to end, and summarise.`
+    : "";
+  return `${HOUSE_RULES}${tools}${persona(agent)}\n\n${cardText(task)}${integrate}`;
+}
+
+/** The prompt for a run that continues an earlier build session after review. */
 export function feedbackPrompt(task: Task): string {
-  return `The reviewer sent this task back with these notes. Address every point, re-run the tests, and finish with an updated summary.\n\n${task.feedback ?? ""}`;
+  return `Your work on this card was sent back with these notes. Address every point, re-run the tests, and finish with an updated summary.\n\n${task.feedback ?? ""}`;
+}
+
+export function reviewPrompt(task: Task, agent: Agent, builder: Agent | undefined): string {
+  const summary = task.runs.filter((r) => r.kind !== "review").at(-1)?.summary ?? "(no summary)";
+  const pr = task.prUrl ? `\nPull request: ${task.prUrl} (you can read it with gh if it is installed).` : "";
+  return `You are a reviewer in SoftwareFactory, a kanban board where a team of AI agents builds what people ask for.
+${builder ? builder.name : "Another agent"} finished the card below in the current folder. Review their work:
+- Read the card, then the code. If it is a git repository, look at the diff and history.
+- Run it and run the tests. Check that it does what the card asks.
+- Do not rewrite the work yourself. Small fixes are not your job; describe them instead.
+
+Then decide, by calling exactly one board tool:
+- review_approve, with a short summary of what you checked, when it does what the card asks and works.
+- review_request_changes, with specific numbered notes, when something is missing, broken or untested. The builder gets your notes and continues.
+${persona(agent)}
+
+${cardText(task)}
+
+## Builder's summary
+${summary}${pr}`;
 }
