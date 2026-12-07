@@ -1092,7 +1092,7 @@ function renderSkills() {
             "li",
             { class: "skill" },
             h("div", { style: "min-width:0" }, h("b", {}, sk.name), h("div", { class: "hint", title: sk.description }, sk.description)),
-            h("button", { type: "button", class: "mini", style: "color:var(--red)", title: `Remove ${sk.name}`, onclick: () => act({ type: "removeSkill", agentId: agent.id, name: sk.name }) }, "Remove"),
+            h("button", { type: "button", class: "icon-btn", title: `Remove ${sk.name}`, "aria-label": `Remove ${sk.name}`, onclick: () => act({ type: "removeSkill", agentId: agent.id, name: sk.name }) }, svg("trash", "ico sm")),
           ),
         )
       : [h("li", { class: "hint" }, "No skills yet.")]),
@@ -1121,13 +1121,14 @@ function openAgentDialog(/** @type {any} */ agent) {
       h("span", { class: "live-dot" }, agent.doing === "review" ? "Reviewing" : "Building"),
       " ",
       h("b", {}, task.title),
-      h("button", { type: "button", class: "mini", onclick: () => (agentDialog.close(), openDrawer(task.id)) }, "Watch it work"),
+      h("button", { type: "button", class: "btn quiet", onclick: () => (agentDialog.close(), openDrawer(task.id)) }, "Watch it work", svg("arrow", "ico sm")),
     );
   /** @type {HTMLTextAreaElement} */ (els.namedItem("role")).value = agent?.role ?? "";
   const duties = agent?.duties ?? ["build"];
-  /** @type {HTMLInputElement} */ (els.namedItem("duty-build")).checked = duties.includes("build");
-  /** @type {HTMLInputElement} */ (els.namedItem("duty-review")).checked = duties.includes("review");
-  const actions = agentForm.querySelector(".dialog-actions");
+  const job = duties.includes("build") && duties.includes("review") ? "both" : duties.includes("review") ? "review" : "build";
+  /** @type {HTMLInputElement} */ (agentForm.querySelector(`input[name=job][value=${job}]`)).checked = true;
+  showJobHint();
+  const actions = agentForm.querySelector(".dialog-foot");
   actions?.querySelector(".danger")?.remove();
   if (agent) {
     actions?.prepend(
@@ -1135,7 +1136,7 @@ function openAgentDialog(/** @type {any} */ agent) {
         "button",
         {
           type: "button",
-          class: "danger",
+          class: "btn danger",
           style: "margin-right:auto",
           onclick: async () => {
             if (state.agents.length <= 1) return toast("Keep at least one agent.", true);
@@ -1144,6 +1145,7 @@ function openAgentDialog(/** @type {any} */ agent) {
             agentDialog.close();
           },
         },
+        svg("trash"),
         "Remove agent",
       ),
     );
@@ -1152,6 +1154,17 @@ function openAgentDialog(/** @type {any} */ agent) {
   renderInvite(true);
   if (!agentDialog.open) agentDialog.showModal();
 }
+
+const JOB_HINTS = /** @type {Record<string, string>} */ ({
+  build: "Picks up To do cards and builds them.",
+  review: "Checks finished work in Review: approves it or sends it back with notes.",
+  both: "Builds To do cards, and reviews other agents' work when there is some.",
+});
+function showJobHint() {
+  const job = /** @type {HTMLInputElement|null} */ (agentForm.querySelector("input[name=job]:checked"))?.value ?? "build";
+  $("#job-hint").textContent = JOB_HINTS[job] ?? "";
+}
+agentForm.querySelectorAll("input[name=job]").forEach((r) => r.addEventListener("change", showJobHint));
 
 agentForm.elements.namedItem("model")?.addEventListener("change", (e) => {
   const other = /** @type {HTMLSelectElement} */ (e.target).value === "__other";
@@ -1216,8 +1229,8 @@ $("#skill-file").addEventListener("change", async (e) => {
 agentForm.addEventListener("submit", async (e) => {
   e.preventDefault();
   const f = new FormData(agentForm);
-  const duties = [f.get("duty-build") ? "build" : null, f.get("duty-review") ? "review" : null].filter(Boolean);
-  if (!duties.length) return toast("Pick at least one thing this agent does.", true);
+  const job = String(f.get("job") ?? "build");
+  const duties = job === "both" ? ["build", "review"] : [job];
   const picked = String(f.get("model") ?? "");
   const model = picked === "__other" ? String(f.get("modelOther") ?? "").trim() : picked;
   if (picked === "__other" && !model) return toast("Type a model id, or pick one from the list.", true);

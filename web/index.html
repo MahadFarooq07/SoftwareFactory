@@ -75,131 +75,156 @@
     </div>
   </div>
 
-  <dialog id="task-dialog" class="dialog">
+  <dialog id="task-dialog" class="dialog" aria-labelledby="task-dialog-title">
     <form method="dialog" id="task-form">
-      <h2>New task</h2>
-      <label>Title<input name="title" required maxlength="300" placeholder="Build a CLI that converts CSV to JSON" autocomplete="off" /></label>
-      <label>Details<textarea name="description" rows="6" placeholder="What should it do? Any stack, constraints or examples?"></textarea></label>
-      <details>
-        <summary>Work in an existing folder</summary>
-        <label>Folder on this computer<input name="workspace" placeholder="Leave empty for a fresh folder" autocomplete="off" /></label>
-      </details>
-      <div class="dialog-actions">
-        <button type="button" class="ghost" data-close>Cancel</button>
-        <button type="submit" class="primary">Create task</button>
+      <div class="dialog-head">
+        <h2 id="task-dialog-title">New task</h2>
+        <p class="hint">A free builder agent picks it up as soon as you add it.</p>
+      </div>
+      <div class="dialog-body">
+        <label>Title<input name="title" required maxlength="300" placeholder="Build a CLI that converts CSV to JSON" autocomplete="off" /></label>
+        <label><span>Details <span class="opt">optional</span></span><textarea name="description" rows="6" placeholder="What should it do? Any stack, constraints or examples?"></textarea></label>
+        <details>
+          <summary>Work in an existing folder</summary>
+          <label>Folder on this computer<input name="workspace" placeholder="Leave empty for a fresh folder" autocomplete="off" /></label>
+        </details>
+      </div>
+      <div class="dialog-foot">
+        <button type="button" class="btn quiet" data-close>Cancel</button>
+        <button type="submit" class="btn primary">Add task</button>
       </div>
     </form>
   </dialog>
 
-  <dialog id="agent-dialog" class="dialog">
+  <dialog id="agent-dialog" class="dialog wide" aria-labelledby="agent-dialog-title">
     <form method="dialog" id="agent-form">
-      <h2 id="agent-dialog-title">Add agent</h2>
-      <div class="agent-now" id="agent-now" hidden></div>
-      <label>Name<input name="name" required maxlength="60" autocomplete="off" /></label>
-      <div class="row two">
-        <label>Model
-          <select name="model">
-            <option value="">Your Claude Code default</option>
-            <option value="opus">Opus (smartest)</option>
-            <option value="sonnet">Sonnet (fast, strong)</option>
-            <option value="haiku">Haiku (fastest)</option>
-            <option value="__other">Other model id…</option>
-          </select>
-        </label>
+      <div class="dialog-head">
+        <h2 id="agent-dialog-title">Add agent</h2>
+        <div class="agent-now" id="agent-now" hidden></div>
+      </div>
+      <div class="dialog-body">
+        <div class="row two">
+          <label>Name<input name="name" required maxlength="60" autocomplete="off" /></label>
+          <label>Model
+            <select name="model">
+              <option value="">Your Claude Code default</option>
+              <option value="opus">Opus (smartest)</option>
+              <option value="sonnet">Sonnet (fast, strong)</option>
+              <option value="haiku">Haiku (fastest)</option>
+              <option value="__other">Other model id…</option>
+            </select>
+          </label>
+        </div>
         <label id="model-other-wrap" hidden>Model id<input name="modelOther" maxlength="100" placeholder="claude-opus-5-5" autocomplete="off" /></label>
+
+        <fieldset class="group">
+          <legend>Job</legend>
+          <div class="segmented" role="radiogroup" aria-label="Job">
+            <label><input type="radio" name="job" value="build" checked /><span>Builder</span></label>
+            <label><input type="radio" name="job" value="review" /><span>Reviewer</span></label>
+            <label><input type="radio" name="job" value="both" /><span>Both</span></label>
+          </div>
+          <p class="hint" id="job-hint">Picks up To do cards and builds them.</p>
+        </fieldset>
+
+        <fieldset class="group">
+          <legend>Allowed to</legend>
+          <label class="toggle"><input type="checkbox" role="switch" name="cap-edit" checked /><span><b>Edit files</b><small>Write and change code in the card's folder.</small></span></label>
+          <label class="toggle"><input type="checkbox" role="switch" name="cap-run" checked /><span><b>Run commands</b><small>Tests, builds, git and gh.</small></span></label>
+          <label class="toggle"><input type="checkbox" role="switch" name="cap-web" checked /><span><b>Use the web</b><small>Search and read pages.</small></span></label>
+          <label>Permissions
+            <select name="agentPermission">
+              <option value="">Same as the board (Settings)</option>
+              <option value="acceptEdits">Edit files freely, ask before other actions (safest)</option>
+              <option value="auto">Auto: Claude Code decides what is safe</option>
+              <option value="bypassPermissions">Full access: run any command without asking</option>
+              <option value="dontAsk">Don't ask: skip anything that would need approval</option>
+            </select>
+          </label>
+        </fieldset>
+
+        <fieldset class="group">
+          <legend>Persona</legend>
+          <textarea name="role" rows="4" aria-label="Persona" placeholder="You are a senior backend engineer. You write tests first, keep changes small, and explain trade-offs."></textarea>
+          <div class="row">
+            <button type="button" class="btn quiet" id="persona-upload"><i data-icon="upload"></i>Load from a file</button>
+            <span class="hint">Who this agent is and how it works. Added to every task it runs.</span>
+            <input type="file" id="persona-file" accept=".md,.markdown,.txt,text/plain,text/markdown" hidden />
+          </div>
+        </fieldset>
+
+        <fieldset class="group" id="skills-section">
+          <legend>Skills</legend>
+          <ul class="skills" id="skills-list"></ul>
+          <div class="row">
+            <button type="button" class="btn quiet" id="skill-upload"><i data-icon="upload"></i>Upload skills</button>
+            <span class="hint">Claude Code skills: SKILL.md or any .md with instructions.</span>
+            <input type="file" id="skill-file" accept=".md,.markdown,.txt,text/plain,text/markdown" multiple hidden />
+          </div>
+        </fieldset>
+        <p class="hint" id="skills-later" hidden>Save the agent first, then you can upload skills.</p>
+
+        <fieldset class="group" id="invite-section">
+          <legend>Its own terminal <span class="hint" id="invite-state"></span></legend>
+          <p class="hint">Run this agent in a terminal window of its own: you watch its session there and can type to it. Each invite is new; making one turns off the last.</p>
+          <div class="row"><button type="button" class="btn secondary" id="invite-make"><i data-icon="terminal"></i>Make an invite</button></div>
+          <div class="invite" id="invite-box" hidden>
+            <code id="invite-command"></code>
+            <button type="button" class="mini" id="invite-copy"><i data-icon="copy"></i>Copy</button>
+          </div>
+        </fieldset>
       </div>
-      <div>
-        <div class="mini-label" style="margin-bottom:6px">Picks up</div>
-        <div class="duties">
-          <label><input type="checkbox" name="duty-build" checked /> To do cards to build</label>
-          <label><input type="checkbox" name="duty-review" /> Review cards to review</label>
-        </div>
-      </div>
-      <div>
-        <div class="mini-label" style="margin-bottom:6px">Can</div>
-        <div class="duties">
-          <label><input type="checkbox" name="cap-edit" checked /> Edit files</label>
-          <label><input type="checkbox" name="cap-run" checked /> Run commands</label>
-          <label><input type="checkbox" name="cap-web" checked /> Use the web</label>
-        </div>
-        <p class="hint" style="margin:4px 0 0">A builder needs to edit files and run commands to build, test and commit. A reviewer can work without editing.</p>
-      </div>
-      <label>Permissions
-        <select name="agentPermission">
-          <option value="">Same as the board (Settings)</option>
-          <option value="acceptEdits">Edit files freely, ask before other actions (safest)</option>
-          <option value="auto">Auto: Claude Code decides what is safe</option>
-          <option value="bypassPermissions">Full access: run any command without asking</option>
-          <option value="dontAsk">Don't ask: skip anything that would need approval</option>
-        </select>
-      </label>
-      <label>Persona <span class="hint">Who this agent is and how it works. Added to every task it runs.</span>
-        <textarea name="role" rows="5" placeholder="You are a senior backend engineer. You write tests first, keep changes small, and explain trade-offs."></textarea>
-      </label>
-      <div class="row">
-        <button type="button" class="ghost" id="persona-upload">Upload persona file</button>
-        <span class="hint">.md or .txt</span>
-        <input type="file" id="persona-file" accept=".md,.markdown,.txt,text/plain,text/markdown" hidden />
-      </div>
-      <div id="skills-section">
-        <div class="mini-label" style="margin:6px 0">Skills <span class="hint">Claude Code skills this agent can use (SKILL.md or any .md with instructions).</span></div>
-        <ul class="skills" id="skills-list"></ul>
-        <div class="row" style="margin-top:8px">
-          <button type="button" class="ghost" id="skill-upload">Upload skills</button>
-          <input type="file" id="skill-file" accept=".md,.markdown,.txt,text/plain,text/markdown" multiple hidden />
-        </div>
-      </div>
-      <p class="hint" id="skills-later" hidden>Save the agent first, then you can upload skills.</p>
-      <div id="invite-section">
-        <div class="mini-label" style="margin:6px 0">Its own terminal <span class="hint" id="invite-state"></span></div>
-        <p class="hint" style="margin:0 0 8px">Run this agent in a terminal window of its own: you watch its session there, and can type to it. Each invite is new; making one turns off the last.</p>
-        <div class="row">
-          <button type="button" class="ghost" id="invite-make">Make an invite</button>
-        </div>
-        <div class="invite" id="invite-box" hidden>
-          <code id="invite-command"></code>
-          <button type="button" class="mini" id="invite-copy">Copy</button>
-        </div>
-      </div>
-      <div class="dialog-actions">
-        <button type="button" class="ghost" data-close>Close</button>
-        <button type="submit" class="primary">Save</button>
+      <div class="dialog-foot">
+        <button type="button" class="btn quiet" data-close>Close</button>
+        <button type="submit" class="btn primary">Save</button>
       </div>
     </form>
   </dialog>
 
-  <dialog id="settings-dialog" class="dialog">
+  <dialog id="settings-dialog" class="dialog wide" aria-labelledby="settings-title">
     <form method="dialog" id="settings-form">
-      <h2>Settings</h2>
-      <label>New task folders go in<input name="workspaceRoot" autocomplete="off" /></label>
-      <label>Git repository (optional)<input name="repoPath" placeholder="C:\code\my-app" autocomplete="off" /></label>
-      <label>Base branch<input name="baseBranch" placeholder="Current branch of the repository" autocomplete="off" /></label>
-      <p class="hint">With a repository set, each new card gets its own branch and worktree, so agents work in parallel. Builders push and open a pull request; reviewers read the diff.</p>
-      <label>Agent permissions
-        <select name="permissionMode">
-          <option value="acceptEdits">Edit files freely, ask before other actions (safest)</option>
-          <option value="auto">Auto: Claude Code decides what is safe</option>
-          <option value="bypassPermissions">Full access: run any command without asking</option>
-          <option value="dontAsk">Don't ask: skip anything that would need approval</option>
-        </select>
-      </label>
-      <label class="check"><input type="checkbox" name="autoApprove" /> When a reviewer agent approves a card, move it to Done without waiting for me</label>
-      <label class="check"><input type="checkbox" name="autoMerge" /> Merge a card's pull request when the card is Done and its checks pass</label>
-      <div>
-        <div class="mini-label">Appearance</div>
-        <div class="themes" id="themes" role="group" aria-label="Theme"></div>
+      <div class="dialog-head"><h2 id="settings-title">Settings</h2></div>
+      <div class="dialog-body">
+        <fieldset class="group">
+          <legend>Where agents work</legend>
+          <label><span>Git repository <span class="opt">optional</span></span><input name="repoPath" placeholder="C:\code\my-app" autocomplete="off" /></label>
+          <label>Base branch<input name="baseBranch" placeholder="Current branch of the repository" autocomplete="off" /></label>
+          <p class="hint">With a repository, each card gets its own branch and worktree, so agents work in parallel. Builders push and open a pull request; reviewers read the diff.</p>
+          <label>Folders for cards without a repository<input name="workspaceRoot" autocomplete="off" /></label>
+        </fieldset>
+        <fieldset class="group">
+          <legend>How much freedom</legend>
+          <label>Agent permissions
+            <select name="permissionMode">
+              <option value="acceptEdits">Edit files freely, ask before other actions (safest)</option>
+              <option value="auto">Auto: Claude Code decides what is safe</option>
+              <option value="bypassPermissions">Full access: run any command without asking</option>
+              <option value="dontAsk">Don't ask: skip anything that would need approval</option>
+            </select>
+          </label>
+          <p class="hint">Agents run headless, so nobody can answer a permission prompt. With the safest setting an agent may stop when it needs to run tests; Auto or Full access let it finish on its own.</p>
+        </fieldset>
+        <fieldset class="group">
+          <legend>Automation</legend>
+          <label class="toggle"><input type="checkbox" role="switch" name="autoApprove" /><span><b>Approve what reviewers approve</b><small>Move a card to Done when a reviewer agent approves it, without waiting for you.</small></span></label>
+          <label class="toggle"><input type="checkbox" role="switch" name="autoMerge" /><span><b>Merge pull requests</b><small>Merge a card's pull request once the card is Done and its checks pass.</small></span></label>
+        </fieldset>
+        <fieldset class="group">
+          <legend>Appearance</legend>
+          <div class="themes" id="themes" role="group" aria-label="Theme"></div>
+        </fieldset>
       </div>
-      <p class="hint">Agents run headless, so nobody can answer a permission prompt. With the safest setting an agent may stop when it needs to run commands such as tests; "Auto" or "Full access" let it finish on its own.</p>
-      <div class="dialog-actions">
-        <button type="button" class="ghost" data-close>Cancel</button>
-        <button type="submit" class="primary">Save</button>
+      <div class="dialog-foot">
+        <button type="button" class="btn quiet" data-close>Cancel</button>
+        <button type="submit" class="btn primary">Save</button>
       </div>
     </form>
   </dialog>
 
-  <dialog id="help-dialog" class="dialog narrow">
+  <dialog id="help-dialog" class="dialog narrow" aria-labelledby="help-title">
     <form method="dialog">
-      <h2>Keyboard shortcuts</h2>
+      <div class="dialog-head"><h2 id="help-title">Keyboard shortcuts</h2></div>
+      <div class="dialog-body">
       <dl class="keys">
         <dt><kbd>N</kbd></dt><dd>New task</dd>
         <dt><kbd>/</kbd></dt><dd>Filter cards</dd>
@@ -208,7 +233,8 @@
         <dt><kbd>Esc</kbd></dt><dd>Close the card or dialog</dd>
         <dt><kbd>?</kbd></dt><dd>This list</dd>
       </dl>
-      <div class="dialog-actions"><button class="btn primary" value="close">Got it</button></div>
+      </div>
+      <div class="dialog-foot"><button class="btn primary" value="close">Got it</button></div>
     </form>
   </dialog>
 
