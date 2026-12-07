@@ -2,10 +2,16 @@
 // The board. Plain ES modules, no build step: served as-is by the local server.
 
 const COLUMNS = [
-  { id: "todo", title: "To do", empty: "Nothing waiting. Press N to add a task." },
-  { id: "in_progress", title: "In progress", empty: "Agents pick up To do cards here." },
-  { id: "review", title: "Review", empty: "Finished work waits here for you." },
+  { id: "todo", title: "To do", empty: "Add a task. A free builder picks it up." },
+  { id: "in_progress", title: "In progress", empty: "Agents move cards here when they start." },
+  { id: "review", title: "Review", empty: "Finished work lands here to be checked." },
   { id: "done", title: "Done", empty: "Approved work ends up here." },
+];
+/** Which cards the board shows. */
+const VIEWS = [
+  { id: "all", title: "All", key: "1" },
+  { id: "you", title: "Needs you", key: "2" },
+  { id: "working", title: "Working", key: "3" },
 ];
 const AVATAR_COLORS = ["#6d5efc", "#e0598b", "#2fb3a1", "#f08c3a", "#4a90e2", "#9b59b6", "#d4a72c", "#3fae5f"];
 
@@ -15,6 +21,7 @@ const state = { tasks: [], agents: [], settings: {}, claude: null, version: "" }
 const logs = new Map();
 let selectedId = /** @type {string|null} */ (null);
 let filter = "";
+let view = "all";
 let editingAgentId = /** @type {string|null} */ (null);
 
 const $ = (/** @type {string} */ sel) => /** @type {HTMLElement} */ (document.querySelector(sel));
@@ -31,6 +38,65 @@ function h(/** @type {string} */ tag, /** @type {Record<string, any>} */ attrs =
   for (const c of children.flat()) if (c !== null && c !== undefined && c !== false) el.append(c instanceof Node ? c : String(c));
   return el;
 }
+
+/** Line icons (24px grid, 2px stroke), so every control speaks the same visual language. */
+const ICON = /** @type {Record<string, string>} */ ({
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
+  bell: '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>',
+  sliders: '<path d="M20 7h-9M14 17H4"/><circle cx="17" cy="17" r="3"/><circle cx="7" cy="7" r="3"/>',
+  keyboard: '<rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/>',
+  play: '<path d="M7 4.5v15l12-7.5z"/>',
+  pause: '<path d="M8 5v14M16 5v14"/>',
+  pencil: '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/>',
+  trash: '<path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/>',
+  check: '<path d="M20 6 9 17l-5-5"/>',
+  x: '<path d="M18 6 6 18M6 6l12 12"/>',
+  eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>',
+  rotate: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/>',
+  undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>',
+  stop: '<rect x="6" y="6" width="12" height="12" rx="1.5"/>',
+  pr: '<circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M6 8.5v7M18 15.5V10a3 3 0 0 0-3-3h-4"/><path d="m13 4.5-2.5 2.5L13 9.5"/>',
+  merge: '<circle cx="18" cy="18" r="2.5"/><circle cx="6" cy="6" r="2.5"/><path d="M6 21V8.5a9 9 0 0 0 9.5 9.5"/>',
+  branch: '<circle cx="6" cy="18" r="2.5"/><circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="6" r="2.5"/><path d="M6 8.5v7M18 8.5c0 4-3 6.5-9.5 7.5"/>',
+  folder: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/>',
+  terminal: '<path d="m4 17 6-6-6-6M12 19h8"/>',
+  message: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
+  text: '<path d="M4 6h16M4 12h16M4 18h10"/>',
+  link: '<path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/>',
+  alert: '<path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/><path d="M12 9v4M12 17h.01"/>',
+  list: '<path d="M9 6h12M9 12h12M9 18h12M4 6h.01M4 12h.01M4 18h.01"/>',
+  copy: '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/>',
+  external: '<path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>',
+  arrow: '<path d="M5 12h14M13 6l6 6-6 6"/>',
+  upload: '<path d="M12 15V3M7 8l5-5 5 5M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>',
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+  moon: '<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/>',
+  monitor: '<rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/>',
+  user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
+  dot: '<circle cx="12" cy="12" r="4" fill="currentColor" stroke="none"/>',
+  // Column status marks, Linear style: empty, half, dot and done.
+  s_todo: '<circle cx="12" cy="12" r="8" stroke-dasharray="3.2 3"/>',
+  s_in_progress: '<circle cx="12" cy="12" r="8"/><path d="M12 6a6 6 0 0 1 0 12Z" fill="currentColor" stroke="none"/>',
+  s_review: '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3.2" fill="currentColor" stroke="none"/>',
+  s_done: '<circle cx="12" cy="12" r="9" fill="currentColor" stroke="none"/><path d="m8 12.5 2.6 2.5L16 9.5" stroke="var(--surface)"/>',
+});
+
+/** An inline SVG icon. Decorative: the control around it carries the name. */
+function svg(/** @type {string} */ name, cls = "ico") {
+  const el = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  el.setAttribute("viewBox", "0 0 24 24");
+  el.setAttribute("fill", "none");
+  el.setAttribute("stroke", "currentColor");
+  el.setAttribute("stroke-width", "2");
+  el.setAttribute("stroke-linecap", "round");
+  el.setAttribute("stroke-linejoin", "round");
+  el.setAttribute("aria-hidden", "true");
+  el.setAttribute("class", cls);
+  el.innerHTML = ICON[name] ?? "";
+  return el;
+}
+for (const el of document.querySelectorAll("[data-icon]")) el.replaceWith(svg(/** @type {HTMLElement} */ (el).dataset.icon ?? ""));
 
 function colorFor(/** @type {string} */ id) {
   let n = 0;
@@ -51,7 +117,7 @@ function ago(/** @type {string} */ iso) {
 const clock = (/** @type {string} */ iso) => new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
 
 function toast(/** @type {string} */ text, err = false) {
-  const el = h("div", { class: `toast${err ? " err" : ""}` }, text);
+  const el = h("div", { class: `toast${err ? " err" : ""}`, role: err ? "alert" : "status" }, svg(err ? "alert" : "check"), text);
   $("#toasts").append(el);
   setTimeout(() => el.remove(), err ? 6000 : 3000);
 }
@@ -192,6 +258,8 @@ function render() {
   }
   renderAgents();
   renderSummary();
+  renderViews();
+  renderWelcome();
   renderAlerts();
   if (agentDialog.open) {
     renderSkills();
@@ -203,18 +271,83 @@ function render() {
   }
 }
 
+/** Claude usage so far, shown in the sidebar footer when there is any. */
 function renderSummary() {
-  const counts = Object.fromEntries(COLUMNS.map((c) => [c.id, 0]));
-  for (const t of state.tasks) counts[t.status]++;
-  const busy = state.agents.filter((a) => a.busy).length;
-  const cost = state.tasks.flatMap((t) => t.runs).reduce((s, r) => s + (r.costUsd ?? 0), 0);
-  const parts = [
-    `${busy} of ${state.agents.length} agent${state.agents.length === 1 ? "" : "s"} working`,
-    `${counts.todo} waiting`,
-    `${counts.review} to review`,
-  ];
-  if (cost > 0) parts.push(`$${cost.toFixed(2)} of Claude usage`);
-  $("#summary").textContent = parts.join(" · ");
+  const cost = state.tasks.flatMap((t) => t.runs).reduce((sum, r) => sum + (r.costUsd ?? 0), 0);
+  const el = $("#claude-status");
+  el.title = cost > 0 ? `$${cost.toFixed(2)} of Claude usage so far` : "";
+}
+
+/** All, Needs you, Working: quick views over the board, with counts. */
+function renderViews() {
+  const counts = { all: state.tasks.length, you: state.tasks.filter(needsYou).length, working: state.tasks.filter((t) => t.agentId).length };
+  $("#views").replaceChildren(
+    ...VIEWS.map((v) =>
+      h(
+        "button",
+        {
+          type: "button",
+          class: `view ${v.id}`,
+          "aria-pressed": String(view === v.id),
+          title: `${v.title} (${v.key})`,
+          onclick: () => setView(v.id),
+        },
+        v.title,
+        h("span", { class: `n${v.id === "you" && counts.you ? " hot" : ""}` }, String(counts[/** @type {"all"|"you"|"working"} */ (v.id)])),
+      ),
+    ),
+  );
+}
+
+function setView(/** @type {string} */ id) {
+  view = id;
+  renderViews();
+  renderBoard();
+}
+
+/** First run: say what the board is for and make the first task one step away. */
+function renderWelcome() {
+  const box = $("#welcome");
+  const show = state.tasks.length === 0;
+  if (!show) return void (box.hidden = true);
+  if (!box.hidden) return; // already showing: keep what is being typed
+  box.hidden = false;
+  const input = /** @type {HTMLInputElement} */ (h("input", { name: "title", placeholder: "What should your agents build?", "aria-label": "First task", autocomplete: "off", maxlength: "300" }));
+  const examples = ["Build a CLI that converts CSV to JSON", "Add a dark mode toggle", "Write tests for the date helpers"];
+  const step = (/** @type {string} */ id, /** @type {string} */ title, /** @type {string} */ text) => h("li", {}, svg(`s_${id}`, `status-ico s-${id} ico lg`), h("b", {}, title), text);
+  box.replaceChildren(
+    h(
+      "div",
+      {},
+      h("h2", { id: "welcome-title" }, "Give your agents something to build"),
+      h("p", {}, "Describe a task. A builder agent picks it up, a reviewer agent checks the work, and you give the final OK."),
+      h(
+        "form",
+        {
+          onsubmit: async (/** @type {Event} */ e) => {
+            e.preventDefault();
+            const title = input.value.trim();
+            if (!title) return input.focus();
+            if (await act({ type: "createTask", title })) toast("Task created. Watch it move across the board.");
+          },
+        },
+        input,
+        h("button", { class: "btn primary", type: "submit" }, svg("plus"), "Add task"),
+      ),
+      h("div", { class: "examples" }, examples.map((x) => h("button", { type: "button", class: "example", onclick: () => ((input.value = x), input.focus()) }, x))),
+    ),
+    h(
+      "ol",
+      { class: "flow", "aria-label": "How a card moves" },
+      step("todo", "To do", "you add it"),
+      h("li", { class: "sep", "aria-hidden": "true" }, svg("arrow", "ico sm")),
+      step("in_progress", "In progress", "an agent builds"),
+      h("li", { class: "sep", "aria-hidden": "true" }, svg("arrow", "ico sm")),
+      step("review", "Review", "an agent checks"),
+      h("li", { class: "sep", "aria-hidden": "true" }, svg("arrow", "ico sm")),
+      step("done", "Done", "you approve"),
+    ),
+  );
 }
 
 // ---------------------------------------------------------------- alerts when a card needs you
@@ -236,7 +369,7 @@ function renderAlerts() {
   if (waitingBefore && notifyOn && document.hidden) {
     for (const t of waiting) {
       if (waitingBefore.has(t.id)) continue;
-      const n = new Notification(t.title, { body: labelsFor(t)[0]?.[1] ?? "Waiting for you", tag: t.id, icon: "favicon.svg" });
+      const n = new Notification(t.title, { body: statusOf(t).text, tag: t.id, icon: "favicon.svg" });
       n.onclick = () => {
         window.focus();
         openDrawer(t.id);
@@ -266,6 +399,8 @@ $("#notify").addEventListener("click", async () => {
 });
 
 function matches(/** @type {any} */ t) {
+  if (view === "you" && !needsYou(t)) return false;
+  if (view === "working" && !t.agentId) return false;
   if (!filter) return true;
   return `${t.title} ${t.description}`.toLowerCase().includes(filter);
 }
@@ -277,17 +412,18 @@ function renderBoard() {
       const tasks = state.tasks
         .filter((t) => t.status === col.id && matches(t))
         .sort((a, b) => (col.id === "todo" ? a.createdAt.localeCompare(b.createdAt) : b.updatedAt.localeCompare(a.updatedAt)));
-      const cards = h("div", { class: "cards" }, tasks.length ? tasks.map(card) : h("div", { class: "empty" }, filter ? "No matches." : col.empty));
+      const quiet = filter || view !== "all";
+      const cards = h("div", { class: "cards" }, tasks.length ? tasks.map(card) : state.tasks.length || col.id !== "todo" ? h("div", { class: "empty" }, quiet ? "Nothing here." : col.empty) : null);
       const column = h(
-        "div",
-        { class: `column col-${col.id}`, dataset: { status: col.id } },
+        "section",
+        { class: `column col-${col.id}`, dataset: { status: col.id }, "aria-label": `${col.title}, ${tasks.length} cards` },
         h(
           "div",
           { class: "column-head" },
-          h("span", { class: "swatch" }),
-          col.title,
+          svg(`s_${col.id}`, `status-ico s-${col.id}`),
+          h("span", {}, col.title),
           h("span", { class: "count" }, String(tasks.length)),
-          col.id === "todo" ? h("button", { class: "icon-btn column-add", title: "New task with details", "aria-label": "New task with details", onclick: () => openNewTask() }, "+") : null,
+          col.id === "todo" ? h("button", { class: "icon-btn", title: "New task with details (N)", "aria-label": "New task with details", onclick: () => openNewTask() }, svg("plus")) : null,
         ),
         cards,
         col.id === "todo" ? composer() : null,
@@ -298,67 +434,89 @@ function renderBoard() {
   );
 }
 
-const ICONS = {
-  desc: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h10"/></svg>',
-  log: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>',
-  clock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg>',
-  runs: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg>',
-};
-function icon(/** @type {keyof typeof ICONS} */ name, /** @type {string|number} */ text, /** @type {string} */ title) {
-  const el = h("span", { class: "badge-i", title });
-  el.innerHTML = ICONS[name];
-  el.append(String(text));
-  return el;
-}
-
-/** The labels a card shows: where it stands, plus the agent's model. */
 /** Cards this one waits for that are not Done yet. */
 const blockersOf = (/** @type {any} */ t) => (t.dependsOn ?? []).map(taskById).filter((/** @type {any} */ d) => d && d.status !== "done");
 const childrenOf = (/** @type {any} */ t) => state.tasks.filter((c) => c.parentId === t.id);
 const lastBuild = (/** @type {any} */ t) => t.runs.filter((/** @type {any} */ r) => r.kind !== "review").at(-1);
+const plural = (/** @type {number} */ n, /** @type {string} */ word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
-/** The labels a card shows: where it stands in the team's flow. */
-function labelsFor(/** @type {any} */ t) {
+/**
+ * Where a card stands, in one line: what is happening, who is on it, and whether it is your turn.
+ * The tone is its color: blue while an agent works, amber or red when it waits for you.
+ * @returns {{ tone: string, text: string, icon?: string, spin?: boolean, who?: string, you?: boolean }}
+ */
+function statusOf(/** @type {any} */ t) {
   const run = t.runs.at(-1);
   const build = lastBuild(t);
-  const reviewer = agentById(t.review?.agentId)?.name ?? "reviewer";
-  const out = [];
+  const reviewer = agentById(t.review?.agentId)?.name ?? "the reviewer";
+  const agent = agentById(t.agentId);
   const blockers = blockersOf(t);
   const kids = childrenOf(t);
-  if (t.status === "in_progress") out.push(["blue", kids.length && !blockers.length ? "Integrating" : "Building"]);
-  if (t.status === "todo" && blockers.length) out.push(["purple", kids.length && blockers.every((/** @type {any} */ b) => b.parentId === t.id) ? `Waiting on ${blockers.length} subtask${blockers.length === 1 ? "" : "s"}` : `Waiting on ${blockers.length} card${blockers.length === 1 ? "" : "s"}`]);
-  if (t.status === "todo" && t.feedback) out.push(["orange", t.review?.verdict === "changes" ? `Changes from ${reviewer}` : "Changes requested"]);
-  if (t.status === "review") {
-    if (t.agentId) out.push(["sky", `${agentById(t.agentId)?.name ?? "Agent"} reviewing`]);
-    else if (t.needsReview) out.push(["sky", "Waiting for reviewer"]);
-    else if (t.review?.verdict === "approved" && run?.kind === "review") out.push(["green", `Approved by ${reviewer}`]);
-    else if (build?.outcome === "error") out.push(["red", "Failed"]);
-    else if (build?.outcome === "cancelled" || run?.outcome === "cancelled") out.push(["gray", "Stopped"]);
-    else out.push(["yellow", "Needs your review"]);
+  if (t.status === "todo") {
+    if (blockers.length) {
+      const subtasks = kids.length && blockers.every((/** @type {any} */ b) => b.parentId === t.id);
+      return { tone: "violet", icon: "link", text: `Waiting on ${plural(blockers.length, subtasks ? "subtask" : "card")}` };
+    }
+    if (t.feedback) return { tone: "amber", icon: "rotate", text: t.review?.verdict === "changes" ? `Changes asked by ${reviewer}` : "Going again with new notes" };
+    return { tone: "gray", icon: "s_todo", text: "Up next" };
   }
-  if (t.status === "done") out.push(["green", "Done"]);
+  if (t.status === "in_progress") return { tone: "blue", spin: true, text: kids.length && !blockers.length ? "Integrating" : "Building", who: agent?.name };
+  if (t.status === "review") {
+    if (t.agentId) return { tone: "blue", icon: "eye", text: "Reviewing", who: agent?.name };
+    if (t.needsReview) return { tone: "gray", icon: "eye", text: "Waiting for a reviewer" };
+    if (build?.outcome === "error") return { tone: "red", icon: "alert", text: "Failed. Needs you", you: true };
+    if (build?.outcome === "cancelled" || run?.outcome === "cancelled") return { tone: "gray", icon: "stop", text: "Stopped. Needs you", you: true };
+    if (t.review?.verdict === "approved" && run?.kind === "review") return { tone: "green", icon: "check", text: `Approved by ${reviewer}. Your OK next`, you: true };
+    return { tone: "amber", icon: "user", text: "Ready for your review", you: true };
+  }
+  if (t.pr?.state === "merged") return { tone: "violet", icon: "merge", text: "Merged" };
+  return { tone: "green", icon: "s_done", text: "Done" };
+}
+
+/** The status, plus subtask and pull request, as labels for the opened card. */
+function labelsFor(/** @type {any} */ t) {
+  const st = statusOf(t);
+  const out = [[st.tone, st.who ? `${st.text} · ${st.who}` : st.text]];
   if (t.parentId) out.push(["gray", "Subtask"]);
   if (t.prUrl) out.push(prLabel(t));
   return out;
 }
 
-/** The card's pull request chip: its number and how its checks stand. */
+/** The card's pull request as a label: its number and how its checks stand. */
 function prLabel(/** @type {any} */ t) {
   const pr = t.pr;
   const name = pr?.number ? `PR #${pr.number}` : "PR";
-  if (!pr) return ["purple", name];
-  if (pr.state === "merged") return ["purple", `${name} merged`];
+  if (!pr) return ["violet", name];
+  if (pr.state === "merged") return ["violet", `${name} merged`];
   if (pr.state === "closed") return ["gray", `${name} closed`];
   if (pr.checks === "failing") return ["red", `${name} checks failing`];
-  if (pr.checks === "pending") return ["yellow", `${name} checks running`];
+  if (pr.checks === "pending") return ["amber", `${name} checks running`];
   if (pr.checks === "passing") return ["green", `${name} checks pass`];
-  return ["purple", name];
+  return ["violet", name];
+}
+
+/** The pull request on the front of a card: number, and a check, cross or dot for its checks. */
+function prBadge(/** @type {any} */ t) {
+  if (!t.prUrl) return null;
+  const pr = t.pr;
+  const num = pr?.number ? `#${pr.number}` : "PR";
+  if (pr?.state === "merged") return h("span", { class: "pr-badge merged", title: "Pull request merged" }, svg("merge", "ico sm"), num);
+  if (pr?.state === "closed") return h("span", { class: "pr-badge", title: "Pull request closed" }, svg("pr", "ico sm"), num);
+  const [cls, mark, title] =
+    pr?.checks === "failing"
+      ? ["bad", "x", `Checks failing${pr.failing?.length ? `: ${pr.failing.join(", ")}` : ""}`]
+      : pr?.checks === "pending"
+        ? ["wait", "dot", "Checks running"]
+        : pr?.checks === "passing"
+          ? ["ok", "check", "Checks pass"]
+          : ["", "", "Pull request"];
+  return h("span", { class: `pr-badge ${cls}`, title }, svg("pr", "ico sm"), num, mark ? svg(mark, "ico sm state") : null);
 }
 
 function card(/** @type {any} */ t) {
+  const st = statusOf(t);
   const agent = agentById(t.agentId) ?? agentById(t.runs.at(-1)?.agentId);
-  const run = t.runs.at(-1);
-  const labels = labelsFor(t);
+  const kids = childrenOf(t);
   const live =
     t.status === "in_progress" && liveText(t.lastLog)
       ? h("div", { class: "card-live", "data-live": t.id }, liveText(t.lastLog))
@@ -366,9 +524,10 @@ function card(/** @type {any} */ t) {
   const el = h(
     "article",
     {
-      class: `card${t.id === selectedId ? " selected" : ""}`,
+      class: `card tone-${st.tone}${st.you ? " needs-you" : ""}${t.id === selectedId ? " selected" : ""}`,
       draggable: "true",
       tabindex: "0",
+      "aria-label": `${t.title}. ${st.text}`,
       dataset: { id: t.id },
       onclick: () => openDrawer(t.id),
       onkeydown: (/** @type {KeyboardEvent} */ e) => e.key === "Enter" && openDrawer(t.id),
@@ -378,21 +537,24 @@ function card(/** @type {any} */ t) {
       },
       ondragend: () => el.classList.remove("dragging"),
     },
-    labels.length ? h("div", { class: "labels" }, labels.map(([c, text]) => h("span", { class: `label ${c}` }, text))) : null,
+    h(
+      "div",
+      { class: "card-status" },
+      st.spin ? h("span", { class: "spinner", "aria-hidden": "true" }) : svg(st.icon ?? "dot", "ico sm"),
+      h("span", { class: "txt" }, st.text, st.who ? h("span", { class: "who" }, ` · ${st.who}`) : null),
+    ),
     h("div", { class: "card-title" }, t.title),
     live,
     h(
       "div",
-      { class: "card-foot" },
-      t.status === "in_progress" ? h("span", { class: "spinner", title: "Working" }) : null,
-      t.description ? icon("desc", "", "Has details") : null,
-      t.logCount ? icon("log", t.logCount, "Log lines") : null,
-      t.runs.length > 1 ? icon("runs", t.runs.length, "Runs") : null,
-      run?.costUsd ? h("span", { title: "Claude usage" }, `$${run.costUsd.toFixed(2)}`) : null,
+      { class: "card-meta" },
+      prBadge(t),
+      kids.length ? h("span", { class: "meta-i", title: "Subtasks done" }, svg("list", "ico sm"), `${kids.filter((/** @type {any} */ k) => k.status === "done").length}/${kids.length}`) : null,
+      t.parentId ? h("span", { class: "meta-i", title: `Part of: ${taskById(t.parentId)?.title ?? "another card"}` }, svg("link", "ico sm"), "Subtask") : null,
+      t.description ? h("span", { class: "meta-i", title: "Has details" }, svg("text", "ico sm")) : null,
+      t.logCount ? h("span", { class: "meta-i", title: `${t.logCount} lines in its terminal` }, svg("terminal", "ico sm"), String(t.logCount)) : null,
       h("span", { class: "spacer" }),
-      agent
-        ? h("span", { class: "members" }, h("span", { class: "mini-avatar", style: `background:${colorFor(agent.id)}`, title: agent.name }, initials(agent.name)))
-        : null,
+      agent ? h("span", { class: "mini-avatar", style: `background:${colorFor(agent.id)}`, title: agent.name }, initials(agent.name)) : null,
     ),
   );
   return el;
@@ -404,7 +566,7 @@ function composer() {
   const wrap = h("div", { class: "add-card" });
   const show = () => {
     composing = true;
-    const ta = /** @type {HTMLTextAreaElement} */ (h("textarea", { placeholder: "Enter a title for this card…", maxlength: "300" }));
+    const ta = /** @type {HTMLTextAreaElement} */ (h("textarea", { placeholder: "What should be built? Press Enter to add.", maxlength: "300", "aria-label": "New task title" }));
     const submit = async () => {
       const title = ta.value.trim();
       if (!title) return ta.focus();
@@ -428,10 +590,10 @@ function composer() {
         h(
           "div",
           { class: "composer-row" },
-          h("button", { class: "primary", onclick: submit }, "Add card"),
-          h("button", { class: "icon-btn x", title: "Cancel", "aria-label": "Cancel", onclick: hide }, "×"),
-          h("span", { class: "spacer", style: "flex:1" }),
-          h("button", { class: "ghost", title: "Add with details", onclick: () => (hide(), openNewTask(ta.value)) }, "Details…"),
+          h("button", { class: "btn primary", onclick: submit }, "Add task"),
+          h("button", { class: "icon-btn", title: "Cancel (Esc)", "aria-label": "Cancel", onclick: hide }, svg("x")),
+          h("span", { style: "flex:1" }),
+          h("button", { class: "btn quiet", title: "Add with details", onclick: () => (hide(), openNewTask(ta.value)) }, "Details…"),
         ),
       ),
     );
@@ -439,7 +601,7 @@ function composer() {
   };
   const hide = () => {
     composing = false;
-    wrap.replaceChildren(h("button", { class: "add-card-btn", onclick: show }, "+ Add a card"));
+    wrap.replaceChildren(h("button", { class: "add-card-btn", onclick: show }, svg("plus"), "Add task"));
   };
   hide();
   return wrap;
@@ -484,21 +646,33 @@ function renderAgents() {
   list.replaceChildren(
     ...state.agents.map((a) => {
       const task = taskById(a.taskId);
-      const duty = a.duties?.includes("review") ? (a.duties.includes("build") ? "Builds and reviews" : "Reviewer") : "Builder";
-      const status = a.paused ? "Paused" : a.busy ? `${a.doing === "review" ? "Reviewing" : "Building"} ${task?.title ?? "a card"}` : `Idle · ${duty}`;
+      const duty = a.duties?.includes("review") ? (a.duties.includes("build") ? "Both" : "Reviewer") : "Builder";
+      const doing = a.doing === "review" ? "Reviewing" : "Building";
+      const status = a.paused ? "Paused" : a.busy ? `${doing} ${task?.title ?? "a card"}` : `Idle${a.model ? ` · ${a.model}` : ""}`;
+      const open = () => openAgentDialog(a);
       return h(
         "li",
         {
           class: `agent${a.busy ? " busy" : ""}${a.paused ? " paused" : ""}`,
-          title: a.role || undefined,
-          onclick: () => openAgentDialog(a),
+          tabindex: "0",
+          role: "button",
+          "aria-label": `${a.name}, ${duty.toLowerCase()}. ${status}. Edit agent`,
+          title: a.role || "Edit this agent",
+          onclick: open,
+          onkeydown: (/** @type {KeyboardEvent} */ e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), open()),
         },
-        h("div", { class: "avatar", style: `background:${colorFor(a.id)}` }, initials(a.name)),
+        h("div", { class: "avatar", style: `background:${colorFor(a.id)}` }, initials(a.name), h("span", { class: "presence" })),
         h(
           "div",
           { style: "min-width:0" },
-          h("div", { class: "agent-name" }, a.name, a.model ? h("span", { class: "chip" }, a.model) : null, a.terminal ? h("span", { class: "chip term-chip", title: "Running in its own terminal" }, "terminal") : null, a.skills?.length ? h("span", { class: "chip", title: a.skills.map((/** @type {any} */ k) => k.name).join(", ") }, `${a.skills.length} skill${a.skills.length === 1 ? "" : "s"}`) : null),
-          h("div", { class: "agent-state" }, status),
+          h(
+            "div",
+            { class: "agent-name" },
+            h("span", { class: "nm" }, a.name),
+            h("span", { class: "tag" }, duty),
+            a.terminal ? h("span", { class: "tag term", title: "Running in its own terminal" }, "terminal") : null,
+          ),
+          h("div", { class: "agent-state" }, a.busy && !a.paused ? [h("b", {}, doing), ` ${task?.title ?? "a card"}`] : status),
         ),
         h(
           "div",
@@ -506,28 +680,15 @@ function renderAgents() {
           h(
             "button",
             {
-              class: "mini",
-              title: a.paused ? "Resume" : "Pause",
-              "aria-label": a.paused ? "Resume" : "Pause",
+              class: "icon-btn",
+              title: a.paused ? `Resume ${a.name}` : `Pause ${a.name}`,
+              "aria-label": a.paused ? `Resume ${a.name}` : `Pause ${a.name}`,
               onclick: (/** @type {Event} */ e) => {
                 e.stopPropagation();
                 act({ type: "updateAgent", agentId: a.id, paused: !a.paused });
               },
             },
-            a.paused ? "▶" : "❚❚",
-          ),
-          h(
-            "button",
-            {
-              class: "mini",
-              title: "Edit",
-              "aria-label": "Edit",
-              onclick: (/** @type {Event} */ e) => {
-                e.stopPropagation();
-                openAgentDialog(a);
-              },
-            },
-            "✎",
+            svg(a.paused ? "play" : "pause", "ico sm"),
           ),
         ),
       );
@@ -544,7 +705,7 @@ function renderClaude() {
     el.textContent = "Demo mode: agents pretend. Restart without --demo to use Claude Code.";
     el.classList.add("warn");
   } else if (c.found) {
-    el.textContent = `Claude Code ${c.version ?? ""} · runs on your Claude login · v${state.version}`;
+    el.textContent = `Claude Code ${c.version ?? ""} on your Claude login · v${state.version}`;
   } else {
     el.textContent = "Claude Code not found. Install it (npm install -g @anthropic-ai/claude-code) and run claude once to sign in.";
     el.classList.add("warn");
@@ -592,21 +753,21 @@ function renderDrawer() {
   desc.addEventListener("change", () => act({ type: "updateTask", taskId: t.id, description: /** @type {HTMLTextAreaElement} */ (desc).value }));
 
   const side = [];
-  if (t.status === "in_progress") side.push(h("button", { class: "ghost", onclick: () => act({ type: "cancel", taskId: t.id }) }, "■  Stop agent"));
+  if (t.status === "in_progress") side.push(h("button", { class: "ghost", onclick: () => act({ type: "cancel", taskId: t.id }) }, svg("stop"), "Stop agent"));
   if (t.status === "review") {
-    side.push(h("button", { class: "success", onclick: () => act({ type: "approve", taskId: t.id }) }, "✓  Approve"));
+    side.push(h("button", { class: "success", onclick: () => act({ type: "approve", taskId: t.id }) }, svg("check"), "Approve"));
     if (!t.needsReview && !t.agentId && state.agents.some((a) => a.duties?.includes("review") && !a.paused)) {
-      side.push(h("button", { class: "ghost", onclick: () => act({ type: "requestReview", taskId: t.id }) }, "👀  Ask a reviewer"));
+      side.push(h("button", { class: "ghost", onclick: () => act({ type: "requestReview", taskId: t.id }) }, svg("eye"), "Ask a reviewer"));
     }
-    side.push(h("button", { class: "ghost", onclick: () => act({ type: "moveTask", taskId: t.id, status: "todo" }) }, "↻  Run again"));
+    side.push(h("button", { class: "ghost", onclick: () => act({ type: "moveTask", taskId: t.id, status: "todo" }) }, svg("rotate"), "Run again"));
   }
-  if (t.status === "done") side.push(h("button", { class: "ghost", onclick: () => act({ type: "moveTask", taskId: t.id, status: "review" }) }, "↩  Reopen"));
+  if (t.status === "done") side.push(h("button", { class: "ghost", onclick: () => act({ type: "moveTask", taskId: t.id, status: "review" }) }, svg("undo"), "Reopen"));
   if (t.status === "todo" && t.runs.length === 0) side.push(h("p", { class: "hint" }, "Waiting for a free agent."));
   if (side.length) side.unshift(h("div", { class: "mini-label" }, "Actions"));
   side.push(h("div", { class: "mini-label" }, "Move"));
   for (const c of COLUMNS) {
     if (c.id === t.status || c.id === "in_progress") continue;
-    side.push(h("button", { class: "ghost", onclick: () => (c.id === "done" && t.status === "review" ? act({ type: "approve", taskId: t.id }) : act({ type: "moveTask", taskId: t.id, status: c.id })) }, `→  ${c.title}`));
+    side.push(h("button", { class: "ghost", onclick: () => (c.id === "done" && t.status === "review" ? act({ type: "approve", taskId: t.id }) : act({ type: "moveTask", taskId: t.id, status: c.id })) }, svg("arrow"), c.title));
   }
   side.push(
     h(
@@ -620,7 +781,8 @@ function renderDrawer() {
           if (ok !== undefined) closeDrawer();
         },
       },
-      "🗑  Delete",
+      svg("trash"),
+      "Delete",
     ),
   );
 
@@ -696,7 +858,7 @@ function renderDrawer() {
       "div",
       { class: "card-back", role: "dialog", "aria-modal": "true", "aria-label": t.title, onclick: (/** @type {Event} */ e) => e.stopPropagation() },
       h("div", { class: "back-cover", style: `background:${COVER[/** @type {keyof typeof COVER} */ (t.status)]}` }),
-      h("button", { class: "icon-btn close", title: "Close", "aria-label": "Close", onclick: closeDrawer }, "×"),
+      h("button", { class: "icon-btn close", title: "Close (Esc)", "aria-label": "Close", onclick: closeDrawer }, svg("x")),
       h("div", { class: "back-head" }, title, h("div", { class: "in-list" }, "in list ", h("b", {}, col?.title ?? t.status))),
       h(
         "div",
@@ -777,7 +939,7 @@ function terminal(/** @type {any} */ t, /** @type {any} */ agent, /** @type {HTM
   return h(
     "div",
     { class: "term" },
-    h("div", { class: "term-bar" }, h("i"), h("i"), h("i"), h("span", {}, `${who}@softwarefactory — ${t.id}`)),
+    h("div", { class: "term-bar" }, svg("terminal", "ico sm"), h("span", {}, `${who}@softwarefactory — ${t.id}`)),
     logBox,
     form,
   );
@@ -791,12 +953,12 @@ function refreshLogOnly(/** @type {any} */ t) {
   box.scrollTop = box.scrollHeight;
 }
 
-const LOG_ICON = /** @type {Record<string, string>} */ ({ thinking: "💭", tool: "⚙", output: "↳", text: "", result: "✓", error: "!", user: "✎", comment: "💬", info: "·" });
+const LOG_ICON = /** @type {Record<string, string>} */ ({ thinking: "∴", tool: "▸", output: "↳", text: "", result: "✓", error: "!", user: "›", comment: "»", info: "·" });
 
 /** One line of a card's activity. Thinking and tool output fold away so the story stays readable. */
 function logLine(/** @type {any} */ e) {
   const time = h("time", { datetime: e.at }, clock(e.at));
-  const icon = h("span", { class: "ico", "aria-hidden": "true" }, LOG_ICON[e.kind] ?? "");
+  const icon = h("span", { class: "gl", "aria-hidden": "true" }, LOG_ICON[e.kind] ?? "");
   const lines = String(e.text).split("\n");
   if (e.kind === "thinking" || (e.kind === "output" && lines.length > 3) || (e.kind === "error" && lines.length > 3)) {
     const label = e.kind === "thinking" ? "Thinking" : e.kind === "output" ? `Output · ${lines.length} lines` : "Error";
@@ -1031,25 +1193,37 @@ agentForm.addEventListener("submit", async (e) => {
   }
 });
 
-const BACKDROPS = [
-  "linear-gradient(135deg, #0c66e4 0%, #6e5dc6 55%, #c25ea3 100%)",
-  "linear-gradient(135deg, #0079bf 0%, #5067c5 100%)",
-  "linear-gradient(135deg, #1f845a 0%, #2898bd 100%)",
-  "linear-gradient(135deg, #d29034 0%, #c9372c 100%)",
-  "linear-gradient(135deg, #22272b 0%, #44546f 100%)",
-  "#838c91",
+const THEMES = [
+  { id: "system", title: "System", icon: "monitor" },
+  { id: "light", title: "Light", icon: "sun" },
+  { id: "dark", title: "Dark", icon: "moon" },
 ];
-function applyBackdrop(/** @type {string} */ bg) {
-  document.documentElement.style.setProperty("--backdrop", bg);
-  localStorage.setItem("sf-backdrop", bg);
+const darkQuery = matchMedia("(prefers-color-scheme: dark)");
+function applyTheme() {
+  const pick = localStorage.getItem("sf-theme") ?? "system";
+  const dark = pick === "dark" || (pick === "system" && darkQuery.matches);
+  document.documentElement.dataset.theme = dark ? "dark" : "light";
 }
-const savedBackdrop = localStorage.getItem("sf-backdrop");
-if (savedBackdrop && BACKDROPS.includes(savedBackdrop)) applyBackdrop(savedBackdrop);
-function renderBackdrops() {
-  const current = getComputedStyle(document.documentElement).getPropertyValue("--backdrop").trim();
-  $("#backdrops").replaceChildren(
-    ...BACKDROPS.map((bg) =>
-      h("button", { type: "button", class: `backdrop-swatch${bg === current ? " on" : ""}`, style: `background:${bg}`, "aria-label": "Use this background", onclick: () => (applyBackdrop(bg), renderBackdrops()) }),
+darkQuery.addEventListener("change", applyTheme);
+function renderThemes() {
+  const pick = localStorage.getItem("sf-theme") ?? "system";
+  $("#themes").replaceChildren(
+    ...THEMES.map((t) =>
+      h(
+        "button",
+        {
+          type: "button",
+          class: "theme-opt",
+          "aria-pressed": String(pick === t.id),
+          onclick: () => {
+            localStorage.setItem("sf-theme", t.id);
+            applyTheme();
+            renderThemes();
+          },
+        },
+        svg(t.icon, "ico sm"),
+        t.title,
+      ),
     ),
   );
 }
@@ -1073,6 +1247,8 @@ settingsForm.addEventListener("submit", async (e) => {
 });
 
 $("#new-task").addEventListener("click", () => openNewTask());
+const helpDialog = /** @type {HTMLDialogElement} */ ($("#help-dialog"));
+$("#open-help").addEventListener("click", () => helpDialog.showModal());
 $("#drawer").addEventListener("click", closeDrawer);
 $("#add-agent").addEventListener("click", () => openAgentDialog(null));
 $("#open-settings").addEventListener("click", () => {
@@ -1082,7 +1258,7 @@ $("#open-settings").addEventListener("click", () => {
   /** @type {HTMLInputElement} */ (settingsForm.elements.namedItem("autoMerge")).checked = Boolean(state.settings.autoMerge);
   /** @type {HTMLInputElement} */ (settingsForm.elements.namedItem("repoPath")).value = state.settings.repoPath ?? "";
   /** @type {HTMLInputElement} */ (settingsForm.elements.namedItem("baseBranch")).value = state.settings.baseBranch ?? "";
-  renderBackdrops();
+  renderThemes();
   settingsDialog.showModal();
 });
 $("#search").addEventListener("input", (e) => {
@@ -1102,6 +1278,12 @@ document.addEventListener("keydown", (e) => {
     e.preventDefault();
     $("#search").focus();
   }
+  if (e.key === "?") {
+    e.preventDefault();
+    helpDialog.showModal();
+  }
+  const v = VIEWS.find((x) => x.key === e.key);
+  if (v) setView(v.id);
 });
 
 // Refresh the "5m ago" labels.
