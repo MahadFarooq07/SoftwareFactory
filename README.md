@@ -6,6 +6,13 @@ You add a card. An agent picks it up, splits it into smaller cards if needed, bu
 
 ![Agents picking up cards, splitting them, building and reviewing, with a card open to show the agent thinking](docs/demo.gif)
 
+## Watch how it works
+
+| Getting started (45s) | Agents (45s) | Your own repo (30s) |
+| --- | --- | --- |
+| [![Getting started](docs/videos/getting-started.png)](docs/videos/getting-started.mp4) | [![Agents](docs/videos/agents.png)](docs/videos/agents.mp4) | [![Your own repo](docs/videos/your-repo.png)](docs/videos/your-repo.mp4) |
+| Start it, add a card, watch agents split, build and review it, talk to an agent, approve. | Set an agent's model, abilities, persona and skills, then run it in its own terminal. | Point it at a git repo: every card gets its own branch and ends in a pull request. |
+
 ## Try it in 1 minute
 
 You need [Node.js 22+](https://nodejs.org).
@@ -105,6 +112,7 @@ npm install
 npm run check   # typecheck and tests
 npm run dev     # run from source
 npm run build   # update dist/ after changing src/ (dist/ is committed so npx needs no build)
+node scripts/videos/record.cjs   # re-record the walkthrough videos (needs Playwright and ffmpeg)
 ```
 
 See [docs/SPEC.md](docs/SPEC.md) for the design.

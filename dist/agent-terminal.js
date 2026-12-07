@@ -2,7 +2,7 @@ import { createInterface } from "node:readline";
 import { WebSocket } from "ws";
 import { DemoRunner } from "./demo.js";
 import { ClaudeCliRunner } from "./runner.js";
-const tty = process.stdout.isTTY;
+const tty = Boolean(process.stdout.isTTY || process.env.FORCE_COLOR);
 const c = (code) => (s) => (tty ? `\x1b[${code}m${s}\x1b[0m` : s);
 const dim = c("2");
 const bold = c("1");

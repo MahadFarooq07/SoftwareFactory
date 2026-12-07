@@ -4,7 +4,7 @@ import { DemoRunner } from "./demo.ts";
 import { ClaudeCliRunner, type AgentRunner, type RunEvent, type RunResult } from "./runner.ts";
 import type { FromTerminal, ToTerminal } from "./terminals.ts";
 
-const tty = process.stdout.isTTY;
+const tty = Boolean(process.stdout.isTTY || process.env.FORCE_COLOR);
 const c = (code: string) => (s: string) => (tty ? `\x1b[${code}m${s}\x1b[0m` : s);
 const dim = c("2");
 const bold = c("1");
