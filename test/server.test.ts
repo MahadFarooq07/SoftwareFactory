@@ -1,4 +1,5 @@
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -158,6 +159,24 @@ describe("server", () => {
     await c.call({ type: "updateSettings", permissionMode: "bypassPermissions" });
     expect(store.settings.permissionMode).toBe("bypassPermissions");
     expect((await c.call({ type: "updateSettings", permissionMode: "yolo" })).ok).toBe(false);
+    c.ws.close();
+  });
+
+  it("connects a git repository, checking that it is one", async () => {
+    const { url, store } = await boot();
+    const c = connect(url);
+    await c.opened;
+    const repo = mkdtempSync(path.join(tmpdir(), "sf-repo-"));
+    expect((await c.call({ type: "updateSettings", repoPath: repo })).ok).toBe(false);
+    execFileSync("git", ["init", "-q", "-b", "trunk", repo]);
+    mkdirSync(path.join(repo, "sub"));
+    const ok = await c.call({ type: "updateSettings", repoPath: path.join(repo, "sub") });
+    expect(ok.ok).toBe(true);
+    expect(realpathSync(store.settings.repoPath!)).toBe(realpathSync(repo));
+    expect(store.settings.baseBranch).toBe("trunk");
+    expect((await c.call({ type: "updateSettings", repoPath: repo, baseBranch: "bad name" })).ok).toBe(false);
+    await c.call({ type: "updateSettings", repoPath: "" });
+    expect(store.settings.repoPath).toBeUndefined();
     c.ws.close();
   });
 });

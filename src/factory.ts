@@ -2,7 +2,8 @@ import { randomBytes } from "node:crypto";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import type { AgentRunner, RunEvent, RunResult } from "./runner.ts";
+import { currentBranch, ensureWorktree, removeWorktree } from "./git.ts";
+import type { AgentRunner, RunEvent, RunOptions, RunResult } from "./runner.ts";
 import { feedbackPrompt, reviewPrompt, taskPrompt } from "./prompts.ts";
 import type { SkillLibrary } from "./skills.ts";
 import type { Store } from "./store.ts";
@@ -35,6 +36,8 @@ export class Factory {
   private readonly active = new Map<string, ActiveRun>(); // by agent id
   private running = false;
   private boardUrl: string | undefined;
+  /** Git commands on one repository run one at a time; parallel `worktree add`s fight over locks. */
+  private gitQueue: Promise<unknown> = Promise.resolve();
 
   constructor(
     readonly store: Store,
@@ -169,10 +172,13 @@ export class Factory {
     const resuming = kind === "build" && Boolean(task.sessionId && task.feedback);
     const builder = this.store.agents().find((a) => a.id === task.runs.filter((r) => r.kind !== "review").at(-1)?.agentId);
 
-    let prompt: string;
-    if (kind === "review") prompt = reviewPrompt(task, agent, builder);
-    else if (resuming) prompt = feedbackPrompt(task);
-    else prompt = taskPrompt(task, agent, { boardTools: Boolean(mcpConfig), subtasksDone: children.length ? children : undefined });
+    // Built when the run starts, after the worktree is ready (it can fill in the base branch).
+    const prompt = () => {
+      const t = this.store.getTask(task.id);
+      if (kind === "review") return reviewPrompt(t, agent, builder);
+      if (resuming) return feedbackPrompt(t);
+      return taskPrompt(t, agent, { boardTools: Boolean(mcpConfig), subtasksDone: children.length ? children : undefined });
+    };
 
     this.store.mutateTask(task.id, (t) => {
       if (kind === "build") {
@@ -195,10 +201,8 @@ export class Factory {
       }
     };
 
-    let started: Promise<RunResult>;
-    try {
-      started = this.runner.run({
-        prompt,
+    const runOptions = (): RunOptions => ({
+        prompt: prompt(),
         cwd: task.workspace,
         sessionId: resuming ? task.sessionId : undefined,
         model: agent.model || undefined,
@@ -209,6 +213,9 @@ export class Factory {
         signal: controller.signal,
         onEvent,
       });
+    let started: Promise<RunResult>;
+    try {
+      started = task.repo ? this.prepareWorktree(task.id).then(() => this.runner.run(runOptions())) : this.runner.run(runOptions());
     } catch (err) {
       started = Promise.reject(err);
     }
@@ -226,6 +233,39 @@ export class Factory {
       .finally(() => this.tick());
 
     this.active.set(agent.id, run);
+  }
+
+  private withGit<T>(fn: () => Promise<T>): Promise<T> {
+    const next = this.gitQueue.then(fn, fn);
+    this.gitQueue = next.catch(() => undefined);
+    return next;
+  }
+
+  /** Give a git card its own worktree on its own branch before an agent starts. */
+  private prepareWorktree(taskId: string): Promise<void> {
+    return this.withGit(async () => {
+      const t = this.store.getTask(taskId);
+      if (!t.repo || !t.branch) return;
+      try {
+        const base = t.base ?? (await currentBranch(t.repo));
+        if (!t.base) this.store.mutateTask(taskId, (x) => (x.base = base));
+        if ((await ensureWorktree(t.repo, t.workspace, t.branch, base)) === "created") {
+          this.store.log(taskId, "info", `Made branch ${t.branch} from ${base}, in its own worktree.`);
+        }
+      } catch (err) {
+        throw new Error(`Couldn't set up the git worktree: ${(err as Error).message}`);
+      }
+    });
+  }
+
+  /** A Done git card no longer needs its worktree folder. The branch stays (and its pull request). */
+  private retireWorktree(taskId: string): void {
+    const t = this.findTask(taskId);
+    if (!t?.repo || t.status !== "done" || this.runFor(taskId)) return;
+    const { repo, workspace } = t;
+    void this.withGit(async () => {
+      if (await removeWorktree(repo, workspace)) this.store.log(taskId, "info", `Removed its worktree folder. Branch ${t.branch} is kept.`);
+    }).catch(() => undefined);
   }
 
   private closeRun(taskId: string, result: RunResult): boolean {
@@ -289,6 +329,7 @@ export class Factory {
         if (toDone) task.status = "done";
       });
       this.store.log(taskId, "result", `${agent.name} approved${toDone ? " and moved it to Done" : ". Ready for your final OK"}: ${d.notes}`);
+      if (toDone) this.retireWorktree(taskId);
     } else {
       this.store.mutateTask(taskId, (task) => {
         task.needsReview = false;
@@ -462,6 +503,7 @@ export class Factory {
         if (status !== "review") t.needsReview = false;
       });
     }
+    if (status === "done") this.retireWorktree(id);
     this.tick();
     return this.store.getTask(id);
   }
@@ -474,6 +516,7 @@ export class Factory {
       task.needsReview = false;
     });
     this.store.log(id, "info", "Approved.");
+    this.retireWorktree(id);
     this.tick(); // cards waiting on this one may be ready now
     return t;
   }

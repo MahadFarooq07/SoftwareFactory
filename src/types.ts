@@ -53,6 +53,12 @@ export interface Task {
   review?: { agentId: string; verdict: "approved" | "changes"; notes: string; at: string };
   /** Pull request for this card's work, if the agent opened one. */
   prUrl?: string;
+  /** Git repository this card works in, through its own worktree. */
+  repo?: string;
+  /** The card's branch, checked out in its worktree. */
+  branch?: string;
+  /** What the branch starts from and merges back into: the repo's base branch, or the parent card's branch. */
+  base?: string;
   runs: RunRecord[];
   log: LogEntry[];
   createdAt: string;
@@ -81,6 +87,10 @@ export interface Settings {
   permissionMode: "acceptEdits" | "bypassPermissions" | "auto" | "dontAsk";
   /** When a reviewer agent approves, move the card to Done without waiting for a person. */
   autoApprove: boolean;
+  /** A local git repository. When set, each new card gets its own branch and worktree of it. */
+  repoPath?: string;
+  /** Branch new cards start from. Empty means whatever the repository has checked out. */
+  baseBranch?: string;
 }
 
 export interface BoardState {

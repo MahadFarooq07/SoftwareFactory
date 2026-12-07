@@ -666,6 +666,7 @@ function renderDrawer() {
               { class: "meta" },
               h("dt", {}, "Folder"),
               h("dd", {}, h("code", {}, t.workspace)),
+              ...(t.branch ? [h("dt", {}, "Branch"), h("dd", {}, h("code", {}, t.branch), t.base ? ` from ${t.base}` : "")] : []),
               h("dt", {}, "Runs"),
               h("dd", {}, t.runs.length ? `${t.runs.length} · last ${run?.outcome ?? "running"}${run?.costUsd ? ` · $${run.costUsd.toFixed(2)}` : ""}` : "Not started"),
               h("dt", {}, "Created"),
@@ -881,6 +882,8 @@ settingsForm.addEventListener("submit", async (e) => {
     workspaceRoot: String(f.get("workspaceRoot") ?? ""),
     permissionMode: String(f.get("permissionMode") ?? ""),
     autoApprove: f.get("autoApprove") === "on",
+    repoPath: String(f.get("repoPath") ?? ""),
+    baseBranch: String(f.get("baseBranch") ?? ""),
   });
   if (ok) {
     settingsDialog.close();
@@ -895,6 +898,8 @@ $("#open-settings").addEventListener("click", () => {
   /** @type {HTMLInputElement} */ (settingsForm.elements.namedItem("workspaceRoot")).value = state.settings.workspaceRoot ?? "";
   /** @type {HTMLSelectElement} */ (settingsForm.elements.namedItem("permissionMode")).value = state.settings.permissionMode ?? "auto";
   /** @type {HTMLInputElement} */ (settingsForm.elements.namedItem("autoApprove")).checked = Boolean(state.settings.autoApprove);
+  /** @type {HTMLInputElement} */ (settingsForm.elements.namedItem("repoPath")).value = state.settings.repoPath ?? "";
+  /** @type {HTMLInputElement} */ (settingsForm.elements.namedItem("baseBranch")).value = state.settings.baseBranch ?? "";
   renderBackdrops();
   settingsDialog.showModal();
 });

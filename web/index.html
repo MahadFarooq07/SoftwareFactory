@@ -121,6 +121,9 @@
     <form method="dialog" id="settings-form">
       <h2>Settings</h2>
       <label>New task folders go in<input name="workspaceRoot" autocomplete="off" /></label>
+      <label>Git repository (optional)<input name="repoPath" placeholder="C:\code\my-app" autocomplete="off" /></label>
+      <label>Base branch<input name="baseBranch" placeholder="Current branch of the repository" autocomplete="off" /></label>
+      <p class="hint">With a repository set, each new card gets its own branch and worktree, so agents work in parallel. Builders push and open a pull request; reviewers read the diff.</p>
       <label>Agent permissions
         <select name="permissionMode">
           <option value="acceptEdits">Edit files freely, ask before other actions (safest)</option>

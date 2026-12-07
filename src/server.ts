@@ -1,6 +1,7 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
+import { checkBranchName, currentBranch, isRepo, repoRoot } from "./git.ts";
 import { timingSafeEqual } from "node:crypto";
 import { WebSocketServer, WebSocket } from "ws";
 import type { Factory } from "./factory.ts";
@@ -202,6 +203,21 @@ export function startServer(opts: ServerOptions): Promise<RunningServer> {
         if (msg.workspaceRoot?.trim()) patch.workspaceRoot = path.resolve(msg.workspaceRoot.trim());
         if (msg.permissionMode) patch.permissionMode = msg.permissionMode;
         if (msg.autoApprove !== undefined) patch.autoApprove = msg.autoApprove;
+        if (msg.repoPath !== undefined) {
+          const dir = msg.repoPath.trim();
+          if (!dir) {
+            patch.repoPath = undefined;
+            patch.baseBranch = undefined;
+          } else {
+            const abs = path.resolve(dir);
+            if (!(await isRepo(abs))) throw new Error(`Not a git repository: ${abs}`);
+            patch.repoPath = await repoRoot(abs);
+            const base = msg.baseBranch?.trim() || (await currentBranch(patch.repoPath));
+            patch.baseBranch = checkBranchName(base);
+          }
+        } else if (msg.baseBranch?.trim()) {
+          patch.baseBranch = checkBranchName(msg.baseBranch.trim());
+        }
         return factory.store.updateSettings(patch);
       }
     }
