@@ -12,6 +12,7 @@ type Act = (token: string, action: string, args: Record<string, unknown>) => unk
 export class DemoRunner implements AgentRunner {
   private act: Act | undefined;
   private reviewed = new Set<string>();
+  private prs = 0;
 
   constructor(private readonly stepMs = 1200) {}
 
@@ -68,6 +69,9 @@ export class DemoRunner implements AgentRunner {
         writeFileSync(path.join(opts.cwd, "NOTES.md"), `# ${title}\n\nDemo run at ${new Date().toISOString()}.\n`);
       });
       steps.push(tool("Bash: npm test"), output(" ✓ 8 tests passed\n\nTest Files  2 passed (2)\n     Tests  8 passed (8)\n  Duration  1.2s"), say("All tests pass."));
+      if (!resumed && !opts.prompt.includes("Part of:")) {
+        steps.push(tool("Bash: gh pr create"), () => act("card_set_pr", { url: `https://example.com/demo/pull/${++this.prs}` }));
+      }
     }
 
     opts.attachInput?.((text) => {

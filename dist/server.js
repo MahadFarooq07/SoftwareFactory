@@ -203,6 +203,8 @@ export function startServer(opts) {
                     patch.permissionMode = msg.permissionMode;
                 if (msg.autoApprove !== undefined)
                     patch.autoApprove = msg.autoApprove;
+                if (msg.autoMerge !== undefined)
+                    patch.autoMerge = msg.autoMerge;
                 if (msg.repoPath !== undefined) {
                     const dir = msg.repoPath.trim();
                     if (!dir) {

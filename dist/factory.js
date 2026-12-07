@@ -7,6 +7,8 @@ import { feedbackPrompt, reviewPrompt, taskPrompt } from "./prompts.js";
 import { CAPABILITY_TOOLS, COLUMN_TITLES } from "./types.js";
 /** After this many automatic reviews of one card, a person decides. Stops endless ping-pong. */
 export const MAX_AUTO_REVIEWS = 3;
+/** After this many trips back to fix failing pull request checks, a person decides. */
+export const MAX_CI_FIXES = 2;
 /**
  * The team lead. Hands work to free agents and moves cards across the board:
  * To do -> In progress -> Review (a reviewer agent checks it) -> Done, or back to To do with notes.
@@ -25,6 +27,8 @@ export class Factory {
     /** Git commands on one repository run one at a time; parallel `worktree add`s fight over locks. */
     gitQueue = Promise.resolve();
     notice;
+    prTimer;
+    checkingPrs;
     constructor(store, runner, 
     /** Per-agent skills. Optional so tests can leave it out. */
     skills, opts = {}) {
@@ -58,10 +62,16 @@ export class Factory {
     start() {
         this.running = true;
         this.tick();
+        if (this.opts.prs) {
+            this.prTimer = setInterval(() => void this.checkPrs(), this.opts.prPollMs ?? 60_000);
+            this.prTimer.unref();
+            void this.checkPrs();
+        }
     }
     /** Stop picking up work and cancel runs in progress. */
     async stop() {
         this.running = false;
+        clearInterval(this.prTimer);
         const runs = [...this.active.values()];
         for (const r of runs)
             r.controller.abort();
@@ -357,6 +367,8 @@ export class Factory {
             this.store.log(taskId, "result", `${agent.name} approved${toDone ? " and moved it to Done" : ". Ready for your final OK"}: ${d.notes}`);
             if (toDone)
                 this.retireWorktree(taskId);
+            if (toDone && this.store.getTask(taskId).prUrl)
+                void this.checkPrs();
         }
         else {
             this.store.mutateTask(taskId, (task) => {
@@ -371,6 +383,100 @@ export class Factory {
     /** The active run's token for a card. Tests use it to act as the agent. */
     runToken(taskId) {
         return this.runFor(taskId)?.token;
+    }
+    // ---------------------------------------------------------------- pull requests
+    /** Look at every open pull request once: show its checks, send failing ones back, merge or close out the rest. */
+    checkPrs() {
+        if (!this.opts.prs)
+            return Promise.resolve();
+        this.checkingPrs ??= this.checkAllPrs().finally(() => (this.checkingPrs = undefined));
+        return this.checkingPrs;
+    }
+    async checkAllPrs() {
+        const prs = this.opts.prs;
+        const open = this.store.tasks().filter((t) => t.prUrl && t.pr?.state !== "merged" && t.pr?.state !== "closed");
+        for (const t of open) {
+            let status;
+            try {
+                status = await prs.view(t.prUrl, t.repo);
+            }
+            catch {
+                continue; // gh missing, offline, or no access: try again next time
+            }
+            if (!this.findTask(t.id))
+                continue;
+            this.applyPr(t.id, status);
+            const now = this.store.getTask(t.id);
+            if (this.shouldMerge(now))
+                await this.mergePr(t.id, prs);
+        }
+    }
+    applyPr(taskId, s) {
+        const before = this.store.getTask(taskId).pr;
+        const label = s.number ? ` #${s.number}` : "";
+        this.store.mutateTask(taskId, (t) => {
+            t.pr = { number: s.number, state: s.state, checks: s.checks, failing: s.failing.length ? s.failing : undefined, checkedAt: new Date().toISOString(), mergeError: before?.mergeError };
+        });
+        if (s.state === "merged") {
+            this.store.log(taskId, "result", `Pull request${label} was merged.`);
+            const t = this.store.getTask(taskId);
+            if (t.status !== "done" && !this.runFor(taskId)) {
+                this.store.mutateTask(taskId, (x) => {
+                    x.status = "done";
+                    x.needsReview = false;
+                });
+                this.store.log(taskId, "info", "Moved to Done.");
+                this.retireWorktree(taskId);
+                this.tick();
+            }
+            return;
+        }
+        if (s.state === "closed") {
+            this.store.log(taskId, "info", `Pull request${label} was closed without merging.`);
+            return;
+        }
+        if (s.checks === before?.checks)
+            return;
+        if (s.checks === "passing" && before)
+            this.store.log(taskId, "result", "Checks passed on the pull request.");
+        if (s.checks === "failing")
+            this.checksFailed(taskId, s.failing);
+    }
+    /** Failing checks go back to the builder with what failed, a couple of times, then to you. */
+    checksFailed(taskId, failing) {
+        const t = this.store.getTask(taskId);
+        const names = failing.join(", ") || "some checks";
+        this.store.log(taskId, "error", `Checks failed on the pull request: ${names}.`);
+        if (t.status !== "review" || this.runFor(taskId))
+            return;
+        if ((t.ciFixes ?? 0) >= MAX_CI_FIXES) {
+            this.store.log(taskId, "info", `Sent back for failing checks ${MAX_CI_FIXES} times already. Over to you.`);
+            return;
+        }
+        this.store.mutateTask(taskId, (x) => {
+            x.ciFixes = (x.ciFixes ?? 0) + 1;
+            x.feedback = `The pull request's checks failed: ${names}. Run \`gh pr checks ${t.prUrl}\` and read the failing logs, fix the cause, then commit and push to the same branch.`;
+            x.status = "todo";
+            x.needsReview = false;
+        });
+        this.store.log(taskId, "info", "Sent back to the builder to fix the checks.");
+        this.tick();
+    }
+    shouldMerge(t) {
+        return Boolean(this.store.settings.autoMerge && t.status === "done" && t.pr?.state === "open" && !t.pr.mergeError && (t.pr.checks === "passing" || t.pr.checks === "none"));
+    }
+    async mergePr(taskId, prs) {
+        const t = this.store.getTask(taskId);
+        try {
+            await prs.merge(t.prUrl, t.repo);
+            this.store.log(taskId, "info", "Merging the pull request (checks passed, auto-merge is on).");
+            this.applyPr(taskId, await prs.view(t.prUrl, t.repo));
+        }
+        catch (err) {
+            const msg = err.message;
+            this.store.mutateTask(taskId, (x) => x.pr && (x.pr.mergeError = msg));
+            this.store.log(taskId, "error", `Couldn't merge the pull request: ${msg}`);
+        }
     }
     // ---------------------------------------------------------------- board tools for agents
     /**
@@ -467,6 +573,7 @@ export class Factory {
                     throw new Error("url must start with http");
                 this.store.mutateTask(r.taskId, (t) => (t.prUrl = url));
                 this.store.log(r.taskId, "info", `${me.name} opened a pull request: ${url}`);
+                void this.checkPrs();
                 return { ok: true };
             }
             case "review_approve":
@@ -550,6 +657,8 @@ export class Factory {
         });
         this.store.log(id, "info", "Approved.");
         this.retireWorktree(id);
+        if (t.prUrl)
+            void this.checkPrs();
         this.tick(); // cards waiting on this one may be ready now
         return t;
     }

@@ -286,8 +286,21 @@ function labelsFor(/** @type {any} */ t) {
   }
   if (t.status === "done") out.push(["green", "Done"]);
   if (t.parentId) out.push(["gray", "Subtask"]);
-  if (t.prUrl) out.push(["purple", "PR"]);
+  if (t.prUrl) out.push(prLabel(t));
   return out;
+}
+
+/** The card's pull request chip: its number and how its checks stand. */
+function prLabel(/** @type {any} */ t) {
+  const pr = t.pr;
+  const name = pr?.number ? `PR #${pr.number}` : "PR";
+  if (!pr) return ["purple", name];
+  if (pr.state === "merged") return ["purple", `${name} merged`];
+  if (pr.state === "closed") return ["gray", `${name} closed`];
+  if (pr.checks === "failing") return ["red", `${name} checks failing`];
+  if (pr.checks === "pending") return ["yellow", `${name} checks running`];
+  if (pr.checks === "passing") return ["green", `${name} checks pass`];
+  return ["purple", name];
 }
 
 function card(/** @type {any} */ t) {
@@ -602,7 +615,16 @@ function renderDrawer() {
       ? h("section", { class: "section" }, h("h3", {}, "Subtasks", h("span", { class: "right" }, `${kids.filter((/** @type {any} */ k) => k.status === "done").length} of ${kids.length} done`)), h("ul", { class: "linked-list" }, kids.map(linkCard)))
       : null,
     blockers.length ? h("section", { class: "section" }, h("h3", {}, "Waiting on"), h("ul", { class: "linked-list" }, blockers.map(linkCard))) : null,
-    t.prUrl ? h("section", { class: "section" }, h("h3", {}, "Pull request"), h("a", { href: t.prUrl, target: "_blank", rel: "noopener noreferrer", class: "pr-link" }, t.prUrl)) : null,
+    t.prUrl
+      ? h(
+          "section",
+          { class: "section" },
+          h("h3", {}, "Pull request", t.pr ? h("span", { class: `label ${prLabel(t)[0]} right` }, prLabel(t)[1]) : null),
+          h("a", { href: t.prUrl, target: "_blank", rel: "noopener noreferrer", class: "pr-link" }, t.prUrl),
+          t.pr?.failing?.length ? h("p", { class: "hint" }, `Failing: ${t.pr.failing.join(", ")}`) : null,
+          t.pr?.mergeError ? h("p", { class: "hint" }, `Couldn't merge: ${t.pr.mergeError}`) : null,
+        )
+      : null,
     t.review
       ? h(
           "section",
@@ -988,6 +1010,7 @@ settingsForm.addEventListener("submit", async (e) => {
     workspaceRoot: String(f.get("workspaceRoot") ?? ""),
     permissionMode: String(f.get("permissionMode") ?? ""),
     autoApprove: f.get("autoApprove") === "on",
+    autoMerge: f.get("autoMerge") === "on",
     repoPath: String(f.get("repoPath") ?? ""),
     baseBranch: String(f.get("baseBranch") ?? ""),
   });
@@ -1004,6 +1027,7 @@ $("#open-settings").addEventListener("click", () => {
   /** @type {HTMLInputElement} */ (settingsForm.elements.namedItem("workspaceRoot")).value = state.settings.workspaceRoot ?? "";
   /** @type {HTMLSelectElement} */ (settingsForm.elements.namedItem("permissionMode")).value = state.settings.permissionMode ?? "auto";
   /** @type {HTMLInputElement} */ (settingsForm.elements.namedItem("autoApprove")).checked = Boolean(state.settings.autoApprove);
+  /** @type {HTMLInputElement} */ (settingsForm.elements.namedItem("autoMerge")).checked = Boolean(state.settings.autoMerge);
   /** @type {HTMLInputElement} */ (settingsForm.elements.namedItem("repoPath")).value = state.settings.repoPath ?? "";
   /** @type {HTMLInputElement} */ (settingsForm.elements.namedItem("baseBranch")).value = state.settings.baseBranch ?? "";
   renderBackdrops();

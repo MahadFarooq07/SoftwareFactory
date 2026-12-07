@@ -32,7 +32,7 @@ export type ClientMessage =
   | { type: "addSkill"; agentId: string; fileName: string; content: string }
   | { type: "removeSkill"; agentId: string; name: string }
   | { type: "getSkill"; agentId: string; name: string }
-  | { type: "updateSettings"; workspaceRoot?: string; permissionMode?: Settings["permissionMode"]; autoApprove?: boolean; repoPath?: string; baseBranch?: string };
+  | { type: "updateSettings"; workspaceRoot?: string; permissionMode?: Settings["permissionMode"]; autoApprove?: boolean; autoMerge?: boolean; repoPath?: string; baseBranch?: string };
 
 /** Every client message carries an id, echoed back in its ack. */
 export type ClientEnvelope = ClientMessage & { id: string };
@@ -177,12 +177,14 @@ export function parseClientMessage(raw: string): ClientEnvelope {
       const permissionMode = str(o, "permissionMode", false, 40) as Settings["permissionMode"] | undefined;
       if (permissionMode && !PERMISSION_MODES.includes(permissionMode)) throw new Error(`Unknown permission mode: ${permissionMode}`);
       if (o.autoApprove !== undefined && typeof o.autoApprove !== "boolean") throw new Error("autoApprove must be true or false");
+      if (o.autoMerge !== undefined && typeof o.autoMerge !== "boolean") throw new Error("autoMerge must be true or false");
       return {
         id,
         type: "updateSettings",
         workspaceRoot: str(o, "workspaceRoot", false, 1000),
         permissionMode,
         autoApprove: o.autoApprove as boolean | undefined,
+        autoMerge: o.autoMerge as boolean | undefined,
         repoPath: str(o, "repoPath", false, 1000),
         baseBranch: str(o, "baseBranch", false, 200),
       };
