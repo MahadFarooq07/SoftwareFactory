@@ -142,4 +142,6 @@ export interface Snapshot {
   settings: Settings;
   /** A problem the person must fix before agents can work, such as Claude Code not being signed in. */
   notice?: string;
+  /** Agents wait until then: the Claude usage limit was hit. */
+  limitUntil?: string;
 }

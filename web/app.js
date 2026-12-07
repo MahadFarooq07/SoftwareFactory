@@ -143,7 +143,10 @@ function onMessage(/** @type {any} */ m) {
       state.agents = m.agents;
       state.settings = m.settings;
       $("#notice").hidden = !m.notice;
-      $("#notice").textContent = m.notice ?? "";
+      $("#notice").replaceChildren(
+        h("span", {}, m.notice ?? ""),
+        m.limitUntil ? h("button", { class: "notice-action", onclick: () => act({ type: "resumeNow" }) }, "Try now") : null,
+      );
       render();
       break;
     case "log": {

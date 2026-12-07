@@ -13,6 +13,7 @@ export type ClientMessage =
   | { type: "sendBack"; taskId: string; notes: string }
   | { type: "message"; taskId: string; text: string }
   | { type: "agentInvite"; agentId: string }
+  | { type: "resumeNow" }
   | { type: "cancel"; taskId: string }
   | { type: "deleteTask"; taskId: string }
   | { type: "getLog"; taskId: string }
@@ -39,7 +40,7 @@ export type ClientEnvelope = ClientMessage & { id: string };
 
 export type ServerMessage =
   | { type: "hello"; version: string; claude: ClaudeStatus }
-  | { type: "snapshot"; tasks: TaskCard[]; agents: Snapshot["agents"]; settings: Settings; notice?: string }
+  | { type: "snapshot"; tasks: TaskCard[]; agents: Snapshot["agents"]; settings: Settings; notice?: string; limitUntil?: string }
   | { type: "log"; taskId: string; entry: LogEntry }
   | { type: "taskLog"; taskId: string; log: LogEntry[] }
   | { type: "ack"; id: string; ok: true; result?: unknown }
@@ -136,6 +137,8 @@ export function parseClientMessage(raw: string): ClientEnvelope {
       return { id, type: o.type, taskId: taskId() };
     case "agentInvite":
       return { id, type: "agentInvite", agentId: agentId() };
+    case "resumeNow":
+      return { id, type: "resumeNow" };
     case "message":
       return { id, type: "message", taskId: taskId(), text: str(o, "text", true, 20_000)! };
     case "sendBack":

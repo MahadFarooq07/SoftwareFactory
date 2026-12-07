@@ -59,6 +59,12 @@ export function parseStreamLine(raw) {
                 events.push({ type: "output", text, error: block.is_error || undefined });
         }
     }
+    else if (line.type === "rate_limit_event") {
+        // Claude Code reports the subscription's limits; "rejected" means this run hit one.
+        const info = line.rate_limit_info;
+        if (info?.status === "rejected" && typeof info.resetsAt === "number")
+            return { events, limitResetsAt: info.resetsAt * 1000 };
+    }
     else if (line.type === "result") {
         const ok = line.subtype === "success" && !line.is_error;
         return {
@@ -147,6 +153,7 @@ export class ClaudeCliRunner {
             let result;
             let sessionId = opts.sessionId;
             let stderrTail = "";
+            let limitResetsAt;
             let settled = false;
             const finish = (r) => {
                 if (settled)
@@ -192,8 +199,12 @@ export class ClaudeCliRunner {
                         sessionId = e.sessionId;
                     opts.onEvent(e);
                 }
+                if (parsed.limitResetsAt)
+                    limitResetsAt = parsed.limitResetsAt;
                 if (parsed.result) {
                     result = parsed.result;
+                    if (!result.ok && limitResetsAt)
+                        result.limitResetsAt = limitResetsAt;
                     results++;
                     if (results >= sent)
                         endInput();

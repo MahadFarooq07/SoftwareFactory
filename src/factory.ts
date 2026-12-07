@@ -5,6 +5,7 @@ import path from "node:path";
 import { currentBranch, ensureWorktree, removeWorktree } from "./git.ts";
 import type { AgentRunner, RunEvent, RunOptions, RunResult } from "./runner.ts";
 import { feedbackPrompt, reviewPrompt, taskPrompt } from "./prompts.ts";
+import { DEFAULT_LIMIT_WAIT_MS, LIMIT_ERROR, limitResetsAt } from "./limits.ts";
 import type { PrClient, PrStatus } from "./prs.ts";
 import type { SkillLibrary } from "./skills.ts";
 import type { TerminalHub } from "./terminals.ts";
@@ -58,6 +59,9 @@ export class Factory {
   private gitQueue: Promise<unknown> = Promise.resolve();
   private notice: string | undefined;
   private prTimer: NodeJS.Timeout | undefined;
+  /** The Claude usage limit was hit: start nothing until then (ms since epoch). */
+  private limitUntil: number | undefined;
+  private limitTimer: NodeJS.Timeout | undefined;
   private checkingPrs: Promise<void> | undefined;
 
   constructor(
@@ -109,6 +113,7 @@ export class Factory {
   async stop(): Promise<void> {
     this.running = false;
     clearInterval(this.prTimer);
+    clearTimeout(this.limitTimer);
     const runs = [...this.active.values()];
     for (const r of runs) r.controller.abort();
     await Promise.all(runs.map((r) => r.done));
@@ -134,7 +139,13 @@ export class Factory {
         terminal: this.opts.terminals?.connected(a.id) ?? false,
       };
     });
-    return { tasks: this.store.tasks(), agents, settings: this.store.settings, ...(this.notice ? { notice: this.notice } : {}) };
+    return {
+      tasks: this.store.tasks(),
+      agents,
+      settings: this.store.settings,
+      ...(this.notice ? { notice: this.notice } : {}),
+      ...(this.limitUntil ? { limitUntil: new Date(this.limitUntil).toISOString() } : {}),
+    };
   }
 
   // ---------------------------------------------------------------- scheduling
@@ -178,7 +189,7 @@ export class Factory {
 
   /** Give every free agent the next card it can work on. Reviews come first: they unblock the flow. */
   tick(): void {
-    if (!this.running) return;
+    if (!this.running || this.limitUntil) return;
     let assigned = true;
     while (assigned) {
       assigned = false;
@@ -281,10 +292,13 @@ export class Factory {
       .catch((err: unknown): RunResult => ({ ok: false, summary: `Agent crashed: ${(err as Error).message}` }))
       .then((result) => {
         this.active.delete(agent.id);
-        this.noteHealth(result);
+        const limited = !result.ok && !result.cancelled && (Boolean(result.limitResetsAt) || LIMIT_ERROR.test(result.summary));
+        if (limited) this.hitLimit(result);
+        else this.noteHealth(result);
         if (mcpConfig) rmSync(mcpConfig, { force: true });
         if (!this.findTask(task.id)) return; // deleted while running
-        if (kind === "review") this.finishReview(agent, task.id, run, result);
+        if (limited) this.parkForLimit(task.id, kind, result);
+        else if (kind === "review") this.finishReview(agent, task.id, run, result);
         else this.finishBuild(task.id, result);
       })
       .finally(() => this.tick());
@@ -302,6 +316,43 @@ export class Factory {
       this.notice = "Claude Code isn't installed. Run: npm install -g @anthropic-ai/claude-code, then run claude once to sign in.";
     }
     if (this.notice !== before) this.store.emit("change");
+  }
+
+  /** The subscription's usage limit was hit: hold all new work until it resets, then carry on by itself. */
+  private hitLimit(result: RunResult): void {
+    const until = Math.max(result.limitResetsAt ?? limitResetsAt(result.summary) ?? Date.now() + DEFAULT_LIMIT_WAIT_MS, Date.now() + 60_000);
+    if (this.limitUntil && this.limitUntil >= until) return;
+    this.limitUntil = until;
+    const time = new Date(until).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+    this.notice = `Your Claude usage limit is reached. Agents wait and carry on by themselves at ${time}.`;
+    clearTimeout(this.limitTimer);
+    this.limitTimer = setTimeout(() => this.resumeNow(), until - Date.now() + 5_000);
+    this.limitTimer.unref();
+    this.store.emit("change");
+  }
+
+  /** Stop waiting for the usage limit and let agents pick up work again. */
+  resumeNow(): void {
+    clearTimeout(this.limitTimer);
+    if (!this.limitUntil) return;
+    this.limitUntil = undefined;
+    this.notice = undefined;
+    this.store.emit("change");
+    this.tick();
+  }
+
+  /** A run cut short by the usage limit goes back where it was, to start again when the limit resets. */
+  private parkForLimit(taskId: string, kind: RunKind, result: RunResult): void {
+    this.closeRun(taskId, { ...result, ok: false, cancelled: true, summary: "Stopped at the Claude usage limit." });
+    this.store.mutateTask(taskId, (t) => {
+      if (result.sessionId) t.sessionId = result.sessionId;
+      if (kind === "review") t.needsReview = true;
+      else {
+        t.status = "todo";
+        if (t.sessionId) t.feedback ??= "You were stopped by the usage limit. Carry on where you left off.";
+      }
+    });
+    this.store.log(taskId, "info", kind === "review" ? "The review starts again when the limit resets." : "Back in To do. An agent picks it up again when the limit resets.");
   }
 
   private withGit<T>(fn: () => Promise<T>): Promise<T> {
