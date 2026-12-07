@@ -57,6 +57,13 @@ export class DemoRunner {
             });
             steps.push(tool("Bash: npm test"), output(" ✓ 8 tests passed\n\nTest Files  2 passed (2)\n     Tests  8 passed (8)\n  Duration  1.2s"), say("All tests pass."));
         }
+        opts.attachInput?.((text) => {
+            setTimeout(() => {
+                opts.onEvent({ type: "thinking", text: `The person says: "${text}". I'll fold that into what I'm doing.` });
+                opts.onEvent({ type: "text", text: `Got it: ${text}` });
+            }, Math.min(this.stepMs, 400));
+            return true;
+        });
         return new Promise((resolve) => {
             let i = 0;
             const timer = setInterval(() => {

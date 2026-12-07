@@ -20,6 +20,8 @@ interface ActiveRun {
   done: Promise<void>;
   token: string;
   decision?: { verdict: "approved" | "changes"; notes: string };
+  /** Sends a message into the running session, if the runner supports it. */
+  input: { send?: (text: string) => boolean };
 }
 
 export interface FactoryOptions {
@@ -206,6 +208,7 @@ export class Factory {
       }
     };
 
+    const input: ActiveRun["input"] = {};
     const runOptions = (): RunOptions => ({
         prompt: prompt(),
         cwd: task.workspace,
@@ -216,6 +219,7 @@ export class Factory {
         boardToken: token,
         permissionMode: agent.permissionMode ?? this.store.settings.permissionMode,
         disallowedTools: (agent.blocked ?? []).flatMap((c) => CAPABILITY_TOOLS[c]),
+        attachInput: (send) => (input.send = send),
         signal: controller.signal,
         onEvent,
       });
@@ -226,7 +230,7 @@ export class Factory {
       started = Promise.reject(err);
     }
 
-    const run: ActiveRun = { taskId: task.id, kind, controller, token, done: Promise.resolve() };
+    const run: ActiveRun = { taskId: task.id, kind, controller, token, input, done: Promise.resolve() };
     run.done = started
       .catch((err: unknown): RunResult => ({ ok: false, summary: `Agent crashed: ${(err as Error).message}` }))
       .then((result) => {
@@ -552,6 +556,34 @@ export class Factory {
     this.store.log(id, "info", "Sent back with notes.");
     this.tick();
     return t;
+  }
+
+  /**
+   * The card's terminal: a message from the person. A running agent gets it straight away in its session.
+   * Otherwise the card goes back to To do with it, and the agent continues its session with the message.
+   */
+  async message(id: string, text: string): Promise<"delivered" | "queued"> {
+    const note = text.trim();
+    if (!note) throw new Error("Type a message first");
+    const run = this.runFor(id);
+    if (run?.input.send?.(note)) {
+      this.store.log(id, "user", note);
+      return "delivered";
+    }
+    const t = this.store.getTask(id);
+    if (t.sessionId) {
+      await this.sendBack(id, note);
+    } else {
+      if (run) await this.cancelRun(id);
+      this.store.mutateTask(id, (task) => {
+        task.description = `${task.description}${task.description ? "\n\n" : ""}${note}`;
+        task.status = "todo";
+        task.needsReview = false;
+      });
+      this.store.log(id, "user", note);
+      this.tick();
+    }
+    return "queued";
   }
 
   /** Ask the reviewer agents to look at a card in Review again. */

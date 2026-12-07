@@ -265,3 +265,26 @@ button:disabled { opacity: .5; cursor: default; }
 .row.two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; align-items: end; }
 
 .notice { margin: 0 16px 10px; padding: 10px 14px; border-radius: 8px; background: #fff7d6; color: #533f04; font-weight: 600; font-size: 13.5px; box-shadow: var(--card-shadow); }
+
+/* The card's terminal */
+.term { border-radius: 10px; overflow: hidden; background: #161a1d; box-shadow: var(--card-shadow); }
+.term-bar { display: flex; align-items: center; gap: 6px; padding: 7px 10px; background: #22272b; color: #9fadbc; font: 12px/1 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.term-bar i { width: 10px; height: 10px; border-radius: 50%; background: #f87168; }
+.term-bar i:nth-child(2) { background: #f5cd47; }
+.term-bar i:nth-child(3) { background: #4bce97; margin-right: 6px; }
+.term .log { background: transparent; box-shadow: none; border-radius: 0; color: #dee4ea; }
+.term .log-line { border-bottom-color: #ffffff0d; }
+.term .log-line time, .term .log-line .ico, .term .fold .peek { color: #738496; }
+.term .log-line.tool .txt { color: #85b8ff; }
+.term .log-line.error .txt, .term .log-line.error summary { color: #fd9891; }
+.term .log-line.result .txt { color: #7ee2b8; }
+.term .log-line.info .txt { color: #8c9bab; }
+.term .log-line.user .txt { color: #fec57b; }
+.term .log-line.output, .term .log-line.output .txt, .term .log-line.output summary { color: #b6c2cf; }
+.term .log-line.thinking, .term .log-line.thinking summary { color: #b8acf6; }
+.term .log-line pre { background: #0d1012 !important; color: inherit; }
+.term .log-agent { color: #dee4ea; }
+.term-prompt { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-top: 1px solid #ffffff14; background: #1d2125; }
+.term-ps1 { color: #4bce97; font: 600 12.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.term-input { flex: 1; background: transparent; border: 0; outline: 0; box-shadow: none; color: #fff; font: 12.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; padding: 4px 0; }
+.term-input::placeholder { color: #738496; }

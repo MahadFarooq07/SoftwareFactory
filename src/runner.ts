@@ -27,6 +27,8 @@ export interface RunOptions {
   onEvent: (event: RunEvent) => void;
   /** Claude Code tools this run may not use. */
   disallowedTools?: string[];
+  /** Called once the run can take more messages from the person while it works. send returns false once it can't. */
+  attachInput?: (send: (text: string) => boolean) => void;
 }
 
 export interface RunResult {
@@ -53,6 +55,8 @@ function shellArg(a: string): string {
 export interface ClaudeCliOptions {
   /** Path or name of the Claude Code CLI. */
   bin?: string;
+  /** Override QUIET_MS (tests). */
+  quietMs?: number;
   /**
    * Keep ANTHROPIC_API_KEY / ANTHROPIC_AUTH_TOKEN in the agent's environment.
    * Off by default, so runs use your Claude subscription login instead of billing an API key.
@@ -91,6 +95,8 @@ export function describeTool(name: string, input: Record<string, unknown> = {}):
 }
 
 export const MAX_OUTPUT_CHARS = 4000;
+/** How long to wait for the rest of a turn that took in a message sent mid-turn. */
+export const QUIET_MS = 20_000;
 
 /** Keep tool output readable in the log: trimmed, and cut in the middle when it is long. */
 export function clip(text: string, max = MAX_OUTPUT_CHARS): string {
@@ -156,14 +162,17 @@ function killTree(pid: number | undefined): void {
 export class ClaudeCliRunner implements AgentRunner {
   private readonly bin: string;
   private readonly useApiKey: boolean;
+  private readonly quietMs: number;
 
   constructor(opts: ClaudeCliOptions = {}) {
     this.bin = opts.bin ?? process.env.SOFTWAREFACTORY_CLAUDE_BIN ?? "claude";
     this.useApiKey = opts.useApiKey ?? false;
+    this.quietMs = opts.quietMs ?? QUIET_MS;
   }
 
   buildArgs(opts: Pick<RunOptions, "sessionId" | "model" | "permissionMode" | "pluginDir" | "mcpConfig" | "disallowedTools">): string[] {
-    const args = ["-p", "--output-format", "stream-json", "--verbose", "--permission-mode", opts.permissionMode];
+    // stream-json input keeps the session open, so the person can message the agent while it works.
+    const args = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--permission-mode", opts.permissionMode];
     if (opts.model) args.push("--model", opts.model);
     if (opts.sessionId) args.push("--resume", opts.sessionId);
     if (opts.pluginDir) args.push("--plugin-dir", opts.pluginDir);
@@ -219,13 +228,39 @@ export class ClaudeCliRunner implements AgentRunner {
       if (opts.signal.aborted) return onAbort();
       opts.signal.addEventListener("abort", onAbort);
 
+      // Each message we send gets one result. When every message has its result, close stdin so Claude Code exits.
+      // If it folds a message sent mid-turn into the current turn, there is one result fewer: end after a quiet spell.
+      let sent = 0;
+      let results = 0;
+      let inputOpen = true;
+      let quiet: NodeJS.Timeout | undefined;
+      const endInput = () => {
+        clearTimeout(quiet);
+        if (!inputOpen) return;
+        inputOpen = false;
+        child.stdin.end();
+      };
+      const send = (text: string): boolean => {
+        if (!inputOpen || settled) return false;
+        clearTimeout(quiet);
+        sent++;
+        child.stdin.write(`${JSON.stringify({ type: "user", message: { role: "user", content: text } })}\n`);
+        return true;
+      };
+
       createInterface({ input: child.stdout }).on("line", (raw) => {
         const parsed = parseStreamLine(raw);
+        if (quiet && parsed.events.length) quiet.refresh();
         for (const e of parsed.events) {
           if (e.type === "session") sessionId = e.sessionId;
           opts.onEvent(e);
         }
-        if (parsed.result) result = parsed.result;
+        if (parsed.result) {
+          result = parsed.result;
+          results++;
+          if (results >= sent) endInput();
+          else quiet = setTimeout(endInput, this.quietMs);
+        }
       });
       child.stderr.on("data", (chunk: Buffer) => {
         stderrTail = (stderrTail + chunk.toString("utf8")).slice(-4000);
@@ -250,7 +285,9 @@ export class ClaudeCliRunner implements AgentRunner {
       child.stdin.on("error", () => {
         /* the process may exit before reading stdin; "close" reports it */
       });
-      child.stdin.end(opts.prompt);
+      send(opts.prompt);
+      opts.attachInput?.(send);
+      child.on("close", () => clearTimeout(quiet));
     });
   }
 }

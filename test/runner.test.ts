@@ -98,7 +98,7 @@ describe("ClaudeCliRunner", () => {
   it("builds headless stream-json arguments", () => {
     const r = new ClaudeCliRunner({ bin: "claude" });
     expect(r.buildArgs({ permissionMode: "acceptEdits", model: "opus", sessionId: "abc-123" })).toEqual([
-      "-p", "--output-format", "stream-json", "--verbose", "--permission-mode", "acceptEdits", "--model", "opus", "--resume", "abc-123",
+      "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--permission-mode", "acceptEdits", "--model", "opus", "--resume", "abc-123",
     ]);
   });
 
@@ -110,6 +110,27 @@ describe("ClaudeCliRunner", () => {
   it("refuses arguments that could reach a shell", () => {
     const r = new ClaudeCliRunner({ bin: "claude" });
     expect(() => r.buildArgs({ permissionMode: "acceptEdits", model: "opus & calc" })).toThrow(/Unsafe/);
+  });
+
+  it("lets the person message the agent while it works", async () => {
+    const cwd = mkdtempSync(path.join(tmpdir(), "sf-run-"));
+    const events: RunEvent[] = [];
+    let send: ((text: string) => boolean) | undefined;
+    const result = await new ClaudeCliRunner({ bin: fakeBin(), quietMs: 300 }).run({
+      prompt: "Build a thing WAIT_FOR_MESSAGE",
+      cwd,
+      permissionMode: "acceptEdits",
+      signal: new AbortController().signal,
+      onEvent: (e) => {
+        events.push(e);
+        if (e.type === "tool") send?.("Use port 3000 please");
+      },
+      attachInput: (s) => (send = s),
+    });
+    expect(result).toMatchObject({ ok: true, summary: "Done, and noted: Use port 3000 please" });
+    expect(events).toContainEqual({ type: "text", text: "Heard: Use port 3000 please" });
+    expect(JSON.parse(readFileSync(path.join(cwd, "fake-claude-call.json"), "utf8")).messages).toEqual(["Build a thing WAIT_FOR_MESSAGE", "Use port 3000 please"]);
+    expect(send!("too late")).toBe(false);
   });
 
   it("runs the CLI in the task folder, streams events and returns the result", async () => {

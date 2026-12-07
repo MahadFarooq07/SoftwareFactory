@@ -12,6 +12,32 @@ function setup(runner = new FakeRunner()) {
 }
 
 describe("Factory", () => {
+  it("passes a message from the card's terminal to the running agent, or runs the card again with it", async () => {
+    const heard: string[] = [];
+    let release!: () => void;
+    const { factory, store } = setup(
+      new FakeRunner(async (o) => {
+        o.attachInput?.((text) => (heard.push(text), true));
+        if (o.prompt.includes("# Card")) await new Promise<void>((r) => (release = r));
+        return { ok: true, summary: "Done.", sessionId: "s1" };
+      }),
+    );
+    factory.start();
+    const t = factory.createTask({ title: "Chat" });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(await factory.message(t.id, "Use port 3000")).toBe("delivered");
+    expect(heard).toEqual(["Use port 3000"]);
+    release();
+    await factory.idle();
+    expect(store.getTask(t.id).status).toBe("review");
+
+    expect(await factory.message(t.id, "Also add a README")).toBe("queued");
+    await factory.idle();
+    const after = store.getTask(t.id);
+    expect(after.runs).toHaveLength(2);
+    expect(after.log.some((e) => e.kind === "user" && e.text === "Also add a README")).toBe(true);
+  });
+
   it("tells the board when Claude Code isn't signed in, until a run works", async () => {
     let ok = false;
     const { factory } = setup(new FakeRunner(() => (ok ? { ok: true, summary: "Done." } : { ok: false, summary: "Authentication error · Claude Code isn't signed in" })));
