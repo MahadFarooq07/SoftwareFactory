@@ -12,6 +12,7 @@ export type ClientMessage =
   | { type: "requestReview"; taskId: string }
   | { type: "sendBack"; taskId: string; notes: string }
   | { type: "message"; taskId: string; text: string }
+  | { type: "agentInvite"; agentId: string }
   | { type: "cancel"; taskId: string }
   | { type: "deleteTask"; taskId: string }
   | { type: "getLog"; taskId: string }
@@ -133,6 +134,8 @@ export function parseClientMessage(raw: string): ClientEnvelope {
     case "deleteTask":
     case "getLog":
       return { id, type: o.type, taskId: taskId() };
+    case "agentInvite":
+      return { id, type: "agentInvite", agentId: agentId() };
     case "message":
       return { id, type: "message", taskId: taskId(), text: str(o, "text", true, 20_000)! };
     case "sendBack":

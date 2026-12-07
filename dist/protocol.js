@@ -85,6 +85,8 @@ export function parseClientMessage(raw) {
         case "deleteTask":
         case "getLog":
             return { id, type: o.type, taskId: taskId() };
+        case "agentInvite":
+            return { id, type: "agentInvite", agentId: agentId() };
         case "message":
             return { id, type: "message", taskId: taskId(), text: str(o, "text", true, 20_000) };
         case "sendBack":

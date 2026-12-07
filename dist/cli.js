@@ -6,12 +6,14 @@ import { homedir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { runAgentTerminal } from "./agent-terminal.js";
 import { DemoRunner } from "./demo.js";
 import { Factory } from "./factory.js";
 import { ClaudeCliRunner } from "./runner.js";
 import { startServer } from "./server.js";
 import { SkillLibrary } from "./skills.js";
 import { Store } from "./store.js";
+import { TerminalHub } from "./terminals.js";
 const here = path.dirname(fileURLToPath(import.meta.url));
 const pkgRoot = path.resolve(here, "..");
 const HELP = `SoftwareFactory: a kanban board where AI agents build your tasks with Claude Code.
@@ -19,6 +21,8 @@ const HELP = `SoftwareFactory: a kanban board where AI agents build your tasks w
 Usage:
   softwarefactory [options]   Start the board and open it in your browser
   softwarefactory doctor      Check that Node, Claude Code, git and gh are ready
+  softwarefactory agent <invite>
+                              Run one agent in this terminal (copy the command from the agent's editor)
 
 Options:
   --port <n>         Port for the board (default 4141)
@@ -159,6 +163,11 @@ async function main() {
     const command = positionals[0] ?? "start";
     if (command === "doctor")
         process.exit(doctor(process.env.SOFTWAREFACTORY_CLAUDE_BIN ?? "claude"));
+    if (command === "agent") {
+        if (!positionals[1])
+            throw new Error("Paste the agent's invite link after 'agent'. Copy it from the agent's editor on the board.");
+        return runAgentTerminal(positionals[1], { useApiKey: values["use-api-key"] });
+    }
     if (command !== "start")
         throw new Error(`Unknown command: ${command}. Run with --help to see the commands.`);
     const home = path.resolve(values.home);
@@ -187,7 +196,11 @@ async function main() {
         command: process.execPath,
         args: self.endsWith(".ts") ? ["--import", "tsx", mcpScript] : [mcpScript],
     };
-    const factory = new Factory(store, runner, new SkillLibrary(path.join(home, "agents")), { mcpServer: values.demo ? undefined : mcpServer });
+    const factory = new Factory(store, runner, new SkillLibrary(path.join(home, "agents")), {
+        mcpServer: values.demo ? undefined : mcpServer,
+        terminals: new TerminalHub(),
+        demo: values.demo,
+    });
     demo?.attach((t, action, args) => factory.agentAction(t, action, args));
     const token = loadToken(home);
     if (await openRunning(values.host, Number(values.port), home, !values["no-open"]))

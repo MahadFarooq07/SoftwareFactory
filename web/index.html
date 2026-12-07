@@ -134,6 +134,17 @@
         </div>
       </div>
       <p class="hint" id="skills-later" hidden>Save the agent first, then you can upload skills.</p>
+      <div id="invite-section">
+        <div class="mini-label" style="margin:6px 0">Its own terminal <span class="hint" id="invite-state"></span></div>
+        <p class="hint" style="margin:0 0 8px">Run this agent in a terminal window of its own: you watch its session there, and can type to it. Each invite is new; making one turns off the last.</p>
+        <div class="row">
+          <button type="button" class="ghost" id="invite-make">Make an invite</button>
+        </div>
+        <div class="invite" id="invite-box" hidden>
+          <code id="invite-command"></code>
+          <button type="button" class="mini" id="invite-copy">Copy</button>
+        </div>
+      </div>
       <div class="dialog-actions">
         <button type="button" class="ghost" data-close>Close</button>
         <button type="submit" class="primary">Save</button>

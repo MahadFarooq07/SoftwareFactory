@@ -8,7 +8,8 @@ export type RunEvent =
   | { type: "thinking"; text: string }
   | { type: "tool"; text: string }
   | { type: "output"; text: string; error?: boolean }
-  | { type: "stderr"; text: string };
+  | { type: "stderr"; text: string }
+  | { type: "user"; text: string };
 
 export interface RunOptions {
   prompt: string;

@@ -189,7 +189,10 @@ function render() {
   }
   renderAgents();
   renderSummary();
-  if (agentDialog.open) renderSkills();
+  if (agentDialog.open) {
+    renderSkills();
+    renderInvite();
+  }
   if (selectedId) {
     if (taskById(selectedId)) renderDrawer();
     else closeDrawer();
@@ -429,7 +432,7 @@ function renderAgents() {
         h(
           "div",
           { style: "min-width:0" },
-          h("div", { class: "agent-name" }, a.name, a.model ? h("span", { class: "chip" }, a.model) : null, a.skills?.length ? h("span", { class: "chip", title: a.skills.map((/** @type {any} */ k) => k.name).join(", ") }, `${a.skills.length} skill${a.skills.length === 1 ? "" : "s"}`) : null),
+          h("div", { class: "agent-name" }, a.name, a.model ? h("span", { class: "chip" }, a.model) : null, a.terminal ? h("span", { class: "chip term-chip", title: "Running in its own terminal" }, "terminal") : null, a.skills?.length ? h("span", { class: "chip", title: a.skills.map((/** @type {any} */ k) => k.name).join(", ") }, `${a.skills.length} skill${a.skills.length === 1 ? "" : "s"}`) : null),
           h("div", { class: "agent-state" }, status),
         ),
         h(
@@ -864,6 +867,7 @@ function openAgentDialog(/** @type {any} */ agent) {
     );
   }
   renderSkills();
+  renderInvite(true);
   if (!agentDialog.open) agentDialog.showModal();
 }
 
@@ -871,6 +875,31 @@ agentForm.elements.namedItem("model")?.addEventListener("change", (e) => {
   const other = /** @type {HTMLSelectElement} */ (e.target).value === "__other";
   $("#model-other-wrap").hidden = !other;
   if (other) /** @type {HTMLInputElement} */ (agentForm.elements.namedItem("modelOther")).focus();
+});
+
+function renderInvite(/** @type {boolean} */ reset = false) {
+  const agent = agentById(editingAgentId ?? undefined);
+  $("#invite-section").hidden = !agent;
+  if (!agent) return;
+  if (reset) $("#invite-box").hidden = true;
+  $("#invite-state").textContent = agent.terminal ? "· connected now" : "";
+  $("#invite-state").className = agent.terminal ? "hint ok" : "hint";
+}
+
+$("#invite-make").addEventListener("click", async () => {
+  if (!editingAgentId) return;
+  const r = /** @type {any} */ (await act({ type: "agentInvite", agentId: editingAgentId }));
+  if (!r) return;
+  $("#invite-command").textContent = r.command;
+  $("#invite-box").hidden = false;
+});
+$("#invite-copy").addEventListener("click", async () => {
+  try {
+    await navigator.clipboard.writeText($("#invite-command").textContent ?? "");
+    toast("Copied. Paste it into a terminal and press Enter.");
+  } catch {
+    toast("Select the command and copy it.", true);
+  }
 });
 
 $("#persona-upload").addEventListener("click", () => $("#persona-file").click());

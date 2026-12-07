@@ -82,6 +82,16 @@ The sidebar lists your agents. Click one to open its editor, where you can:
 
 Add more agents for more work in parallel.
 
+### Run an agent in its own terminal
+
+Agents normally run inside the board's process. To give one its own terminal window, open the agent, press **Make an invite**, and paste the command into a new terminal:
+
+```bash
+npx github:MahadFarooq07/SoftwareFactory agent http://127.0.0.1:4141/agent/<invite>
+```
+
+That terminal is now the agent. When it picks up a card you watch its session there (thinking, commands, output) while the card shows the same thing, and anything you type in either place goes to the agent. Every invite is new, and making one turns off the last. Close the terminal and the agent goes back to running inside the board.
+
 ## Good to know
 
 - Everything is saved in `~/.softwarefactory`. Cards that were running when you stopped go back to To do.
