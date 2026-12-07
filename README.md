@@ -23,13 +23,27 @@ The board opens in your browser. Click **+ Add a card**, type something like `Bu
    npm install -g @anthropic-ai/claude-code
    claude
    ```
-2. Start the board:
+2. Check everything is ready (it tells you how to fix anything that isn't):
+   ```bash
+   npx github:MahadFarooq07/SoftwareFactory doctor
+   ```
+3. Start the board:
    ```bash
    npx github:MahadFarooq07/SoftwareFactory
    ```
-3. Add a card. That's it. Press Ctrl+C in the terminal to stop.
+4. Add a card. That's it. Press Ctrl+C in the terminal to stop.
 
-Agents run on your Claude login, not an API key.
+Agents run on your Claude login, not an API key. If Claude Code isn't signed in, the board shows a yellow banner telling you so.
+
+### Or install it as a command
+
+```bash
+npm install -g github:MahadFarooq07/SoftwareFactory
+softwarefactory          # start the board (or open it, if it's already running)
+softwarefactory doctor   # check your setup
+```
+
+Both ways run the same thing: there's nothing to build, so it starts in a few seconds.
 
 ## What happens to a card
 
@@ -75,6 +89,7 @@ Add more agents for more work in parallel.
 npm install
 npm run check   # typecheck and tests
 npm run dev     # run from source
+npm run build   # update dist/ after changing src/ (dist/ is committed so npx needs no build)
 ```
 
 See [docs/SPEC.md](docs/SPEC.md) for the design.

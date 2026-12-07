@@ -12,6 +12,19 @@ function setup(runner = new FakeRunner()) {
 }
 
 describe("Factory", () => {
+  it("tells the board when Claude Code isn't signed in, until a run works", async () => {
+    let ok = false;
+    const { factory } = setup(new FakeRunner(() => (ok ? { ok: true, summary: "Done." } : { ok: false, summary: "Authentication error · Claude Code isn't signed in" })));
+    factory.start();
+    factory.createTask({ title: "One" });
+    await factory.idle();
+    expect(factory.snapshot().notice).toMatch(/isn't signed in/);
+    ok = true;
+    factory.createTask({ title: "Two" });
+    await factory.idle();
+    expect(factory.snapshot().notice).toBeUndefined();
+  });
+
   it("runs each agent with its own model, permissions and limits", async () => {
     const runner = new FakeRunner();
     const { factory, store } = setup(runner);

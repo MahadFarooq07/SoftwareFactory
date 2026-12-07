@@ -149,7 +149,7 @@ export function startServer(opts: ServerOptions): Promise<RunningServer> {
   };
   const snapshotMessage = (): ServerMessage => {
     const s = factory.snapshot();
-    return { type: "snapshot", tasks: s.tasks.map(toCard), agents: s.agents, settings: s.settings };
+    return { type: "snapshot", tasks: s.tasks.map(toCard), agents: s.agents, settings: s.settings, notice: s.notice };
   };
 
   // Coalesce bursts of changes into one snapshot.

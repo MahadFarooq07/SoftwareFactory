@@ -37,7 +37,7 @@ export type ClientEnvelope = ClientMessage & { id: string };
 
 export type ServerMessage =
   | { type: "hello"; version: string; claude: ClaudeStatus }
-  | { type: "snapshot"; tasks: TaskCard[]; agents: Snapshot["agents"]; settings: Settings }
+  | { type: "snapshot"; tasks: TaskCard[]; agents: Snapshot["agents"]; settings: Settings; notice?: string }
   | { type: "log"; taskId: string; entry: LogEntry }
   | { type: "taskLog"; taskId: string; log: LogEntry[] }
   | { type: "ack"; id: string; ok: true; result?: unknown }
