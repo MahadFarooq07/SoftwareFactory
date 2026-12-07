@@ -14,6 +14,7 @@ import { ClaudeCliRunner, type AgentRunner } from "./runner.ts";
 import { startServer } from "./server.ts";
 import { SkillLibrary } from "./skills.ts";
 import { Store } from "./store.ts";
+import { DemoPrClient, GhPrClient } from "./prs.ts";
 import { TerminalHub } from "./terminals.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -205,6 +206,8 @@ async function main(): Promise<void> {
     mcpServer: values.demo ? undefined : mcpServer,
     terminals: new TerminalHub(),
     demo: values.demo,
+    prs: values.demo ? new DemoPrClient() : new GhPrClient(),
+    prPollMs: values.demo ? 3000 : 60_000,
   });
   demo?.attach((t, action, args) => factory.agentAction(t, action, args));
   const token = loadToken(home);

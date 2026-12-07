@@ -55,6 +55,10 @@ export interface Task {
   review?: { agentId: string; verdict: "approved" | "changes"; notes: string; at: string };
   /** Pull request for this card's work, if the agent opened one. */
   prUrl?: string;
+  /** What the board last saw on that pull request. */
+  pr?: { number?: number; state: "open" | "merged" | "closed"; checks: "none" | "pending" | "passing" | "failing"; failing?: string[]; checkedAt: string; mergeError?: string };
+  /** How many times the builder was sent back because the pull request's checks failed. */
+  ciFixes?: number;
   /** Git repository this card works in, through its own worktree. */
   repo?: string;
   /** The card's branch, checked out in its worktree. */
@@ -106,6 +110,8 @@ export interface Settings {
   permissionMode: PermissionMode;
   /** When a reviewer agent approves, move the card to Done without waiting for a person. */
   autoApprove: boolean;
+  /** Merge a card's pull request once the card is Done and its checks pass. */
+  autoMerge?: boolean;
   /** A local git repository. When set, each new card gets its own branch and worktree of it. */
   repoPath?: string;
   /** Branch new cards start from. Empty means whatever the repository has checked out. */

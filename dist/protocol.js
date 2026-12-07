@@ -131,12 +131,15 @@ export function parseClientMessage(raw) {
                 throw new Error(`Unknown permission mode: ${permissionMode}`);
             if (o.autoApprove !== undefined && typeof o.autoApprove !== "boolean")
                 throw new Error("autoApprove must be true or false");
+            if (o.autoMerge !== undefined && typeof o.autoMerge !== "boolean")
+                throw new Error("autoMerge must be true or false");
             return {
                 id,
                 type: "updateSettings",
                 workspaceRoot: str(o, "workspaceRoot", false, 1000),
                 permissionMode,
                 autoApprove: o.autoApprove,
+                autoMerge: o.autoMerge,
                 repoPath: str(o, "repoPath", false, 1000),
                 baseBranch: str(o, "baseBranch", false, 200),
             };

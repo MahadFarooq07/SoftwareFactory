@@ -165,6 +165,7 @@ button:disabled { opacity: .5; cursor: default; }
 .back-main { min-width: 0; display: flex; flex-direction: column; gap: 18px; }
 .section h3 { margin: 0 0 8px; font-size: 15px; font-weight: 600; display: flex; align-items: center; gap: 8px; }
 .section h3 .right { margin-left: auto; font-weight: 400; font-size: 12px; color: var(--muted); }
+.section h3 .label.right { font-size: 11px; font-weight: 600; color: #172b4d; }
 .mini-label { font-size: 12px; font-weight: 600; color: var(--text-2); margin-bottom: 6px; }
 .desc-input { background: var(--hover); border: 0; border-radius: 8px; padding: 8px 10px; width: 100%; resize: vertical; min-height: 72px; outline: none; line-height: 1.45; color: var(--text); }
 .desc-input:hover { background: var(--hover-2); }

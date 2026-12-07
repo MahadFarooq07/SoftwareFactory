@@ -76,6 +76,13 @@ Open **Settings** and set **Git repository** to a folder on your computer. Then 
 - is reviewed by reading its diff,
 - ends with a pull request on GitHub, if the [GitHub CLI](https://cli.github.com) (`gh`) is installed and signed in.
 
+The board then keeps an eye on each pull request:
+
+- the card shows its checks: running, passing or failing;
+- if checks fail, the card goes back to its builder with what failed, to fix and push again (twice at most, then it's over to you);
+- when the pull request is merged, the card moves to Done;
+- turn on **Merge a card's pull request when the card is Done and its checks pass** in Settings and the board merges it for you.
+
 ## Agents
 
 The sidebar lists your agents. Click one to open its editor, where you can:

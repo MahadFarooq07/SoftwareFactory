@@ -13,6 +13,7 @@ import { ClaudeCliRunner } from "./runner.js";
 import { startServer } from "./server.js";
 import { SkillLibrary } from "./skills.js";
 import { Store } from "./store.js";
+import { DemoPrClient, GhPrClient } from "./prs.js";
 import { TerminalHub } from "./terminals.js";
 const here = path.dirname(fileURLToPath(import.meta.url));
 const pkgRoot = path.resolve(here, "..");
@@ -200,6 +201,8 @@ async function main() {
         mcpServer: values.demo ? undefined : mcpServer,
         terminals: new TerminalHub(),
         demo: values.demo,
+        prs: values.demo ? new DemoPrClient() : new GhPrClient(),
+        prPollMs: values.demo ? 3000 : 60_000,
     });
     demo?.attach((t, action, args) => factory.agentAction(t, action, args));
     const token = loadToken(home);
