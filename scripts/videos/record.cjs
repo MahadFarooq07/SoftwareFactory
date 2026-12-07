@@ -17,6 +17,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function session(name, fn) {
   const home = path.join(WORK, `home-${name}`);
   fs.rmSync(home, { recursive: true, force: true });
+  fs.rmSync(path.join(WORK, `raw-${name}`), { recursive: true, force: true });
   const browser = await chromium.launch();
   const ctx = await browser.newContext({ viewport: { width: W, height: H }, recordVideo: { dir: path.join(WORK, `raw-${name}`), size: { width: W, height: H } } });
   const page = await ctx.newPage();
@@ -92,7 +93,7 @@ const videos = {
     await sleep(1000);
     await cap("4. An agent picks it up and splits it into subtasks", "Free agents build them, in order");
     await sleep(6000);
-    await cap("5. Click a card to open its terminal", "The agent's thinking, commands and output, live");
+    await cap("5. Click a card to open it", "What happens next is at the top; below is its terminal, live");
     await board().locator(".card", { hasText: "Build a signup API" }).filter({ hasNotText: "and a signup page" }).first().click();
     await sleep(4000);
     await cap("6. Type to talk to the agent while it works");
@@ -105,7 +106,7 @@ const videos = {
     const approved = board().locator(".card", { hasText: "Approved by" }).first();
     await approved.waitFor({ timeout: 25000 }).catch(() => {});
     await sleep(1500);
-    await cap("8. Approve the finished card to move it to Done", "Subtasks the reviewer approves move to Done on their own");
+    await cap("8. Cards waiting on you get a colored edge", "Open one and press Approve. Needs you at the top lists them all");
     await approved.click().catch(() => {});
     await sleep(1500);
     await board().locator("button", { hasText: "Approve" }).first().click().catch(() => {});
@@ -191,7 +192,7 @@ const videos = {
     await sleep(4000);
     await layout(true);
     await cap("The card follows its pull request", "Checks show on the card. Failing checks go back to the builder, and a merged PR moves the card to Done");
-    await board().locator(".card", { hasText: "Add a contact form" }).locator(".label", { hasText: "checks pass" }).waitFor({ timeout: 60000 }).catch(() => {});
+    await board().locator(".card", { hasText: "Add a contact form" }).locator(".pr-badge.ok").waitFor({ timeout: 60000 }).catch(() => {});
     await sleep(3000);
     await cap("Turn on auto-merge in Settings", "The board merges the PR once the card is Done and its checks pass");
     await board().locator("#open-settings").click();

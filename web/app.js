@@ -670,7 +670,7 @@ function renderAgents() {
             { class: "agent-name" },
             h("span", { class: "nm" }, a.name),
             h("span", { class: "tag" }, duty),
-            a.terminal ? h("span", { class: "tag term", title: "Running in its own terminal" }, "terminal") : null,
+            a.terminal ? h("span", { class: "term-ico", title: "Running in its own terminal", "aria-label": "in its own terminal" }, svg("terminal", "ico sm")) : null,
           ),
           h("div", { class: "agent-state" }, a.busy && !a.paused ? [h("b", {}, doing), ` ${task?.title ?? "a card"}`] : status),
         ),
