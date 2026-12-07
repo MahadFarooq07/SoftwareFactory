@@ -172,7 +172,7 @@ describe("server", () => {
     mkdirSync(path.join(repo, "sub"));
     const ok = await c.call({ type: "updateSettings", repoPath: path.join(repo, "sub") });
     expect(ok.ok).toBe(true);
-    expect(realpathSync(store.settings.repoPath!)).toBe(realpathSync(repo));
+    expect(realpathSync.native(store.settings.repoPath!)).toBe(realpathSync.native(repo)); // native expands Windows short names
     expect(store.settings.baseBranch).toBe("trunk");
     expect((await c.call({ type: "updateSettings", repoPath: repo, baseBranch: "bad name" })).ok).toBe(false);
     await c.call({ type: "updateSettings", repoPath: "" });
