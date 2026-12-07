@@ -13,8 +13,6 @@ const AVATAR_COLORS = ["#6d5efc", "#e0598b", "#2fb3a1", "#f08c3a", "#4a90e2", "#
 const state = { tasks: [], agents: [], settings: {}, claude: null, version: "" };
 /** @type {Map<string, any[]>} full logs of tasks we have opened */
 const logs = new Map();
-/** @type {Array<{taskId: string, entry: any}>} */
-const activity = [];
 let selectedId = /** @type {string|null} */ (null);
 let filter = "";
 let editingAgentId = /** @type {string|null} */ (null);
@@ -154,9 +152,6 @@ function onMessage(/** @type {any} */ m) {
         t.lastLog = m.entry;
         t.logCount++;
       }
-      activity.unshift({ taskId: m.taskId, entry: m.entry });
-      activity.length = Math.min(activity.length, 60);
-      renderActivity();
       if (m.taskId === selectedId) appendLog(m.entry);
       updateCardLive(m.taskId);
       break;
@@ -295,8 +290,8 @@ function card(/** @type {any} */ t) {
   const run = t.runs.at(-1);
   const labels = labelsFor(t);
   const live =
-    t.status === "in_progress" && t.lastLog && t.lastLog.kind !== "info"
-      ? h("div", { class: "card-live", "data-live": t.id }, t.lastLog.text.split("\n")[0])
+    t.status === "in_progress" && liveText(t.lastLog)
+      ? h("div", { class: "card-live", "data-live": t.id }, liveText(t.lastLog))
       : h("div", { class: "card-live", "data-live": t.id, hidden: true });
   const el = h(
     "article",
@@ -380,12 +375,19 @@ function composer() {
   return wrap;
 }
 
+/** The one line shown on the front of a running card. Tool output and notes don't replace it. */
+function liveText(/** @type {any} */ e) {
+  if (!e || e.kind === "info" || e.kind === "output") return "";
+  return e.kind === "thinking" ? "Thinking…" : String(e.text).split("\n")[0];
+}
+
 function updateCardLive(/** @type {string} */ taskId) {
   const t = taskById(taskId);
   const el = /** @type {HTMLElement|null} */ (document.querySelector(`[data-live="${taskId}"]`));
-  if (!t || !el || t.status !== "in_progress" || !t.lastLog || t.lastLog.kind === "info") return;
+  const text = t && liveText(t.lastLog);
+  if (!t || !el || t.status !== "in_progress" || !text) return;
   el.hidden = false;
-  el.textContent = t.lastLog.text.split("\n")[0];
+  el.textContent = text;
 }
 
 function wireDrop(/** @type {HTMLElement} */ column, /** @type {string} */ status) {
@@ -458,28 +460,6 @@ function renderAgents() {
             "✎",
           ),
         ),
-      );
-    }),
-  );
-}
-
-function renderActivity() {
-  const list = $("#activity");
-  const items = activity.filter((a) => a.entry.kind !== "info").slice(0, 30);
-  if (!items.length) {
-    list.replaceChildren(h("li", { class: "hint" }, "Agent steps show up here as they happen."));
-    return;
-  }
-  list.replaceChildren(
-    ...items.map(({ taskId, entry }) => {
-      const t = taskById(taskId);
-      const agent = agentById(t?.agentId);
-      return h(
-        "li",
-        { onclick: () => openDrawer(taskId), title: entry.text },
-        h("b", {}, agent?.name ?? t?.title ?? "Task"),
-        " ",
-        h("span", { class: `k-${entry.kind}` }, entry.text.split("\n")[0].slice(0, 90)),
       );
     }),
   );
@@ -654,6 +634,12 @@ function renderDrawer() {
             labels.length ? h("div", {}, h("div", { class: "mini-label" }, "Labels"), h("div", { class: "labels" }, labels.map(([c, text]) => h("span", { class: `label ${c}` }, text)))) : null,
           ),
           h("section", { class: "section" }, h("h3", {}, "Description"), desc),
+          h(
+            "section",
+            { class: "section" },
+            h("h3", {}, "Activity", agent ? h("span", { class: "live-dot" }, "Live") : null, h("span", { class: "right" }, `${t.logCount} lines`)),
+            logBox,
+          ),
           summary ?? "",
           ...teamwork,
           sendBack ?? "",
@@ -673,32 +659,60 @@ function renderDrawer() {
               h("dd", {}, new Date(t.createdAt).toLocaleString()),
             ),
           ),
-          h("section", { class: "section" }, h("h3", {}, "Activity", h("span", { class: "right" }, `${t.logCount} lines`)), logBox),
         ),
         h("div", { class: "back-side" }, side),
       ),
     ),
   );
-  for (const e of logs.get(t.id) ?? []) logBox.append(logLine(e));
+  for (const e of logs.get(t.id) ?? []) appendLogTo(logBox, e);
   logBox.scrollTop = logBox.scrollHeight;
 }
 
 function refreshLogOnly(/** @type {any} */ t) {
   const box = document.getElementById("log");
   if (!box) return;
-  box.replaceChildren(...(logs.get(t.id) ?? []).map(logLine));
+  box.replaceChildren();
+  for (const e of logs.get(t.id) ?? []) appendLogTo(box, e);
   box.scrollTop = box.scrollHeight;
 }
 
+const LOG_ICON = /** @type {Record<string, string>} */ ({ thinking: "💭", tool: "⚙", output: "↳", text: "", result: "✓", error: "!", user: "✎", comment: "💬", info: "·" });
+
+/** One line of a card's activity. Thinking and tool output fold away so the story stays readable. */
 function logLine(/** @type {any} */ e) {
-  return h("div", { class: `log-line ${e.kind}` }, h("time", { datetime: e.at }, clock(e.at)), h("span", { class: "txt" }, e.text));
+  const time = h("time", { datetime: e.at }, clock(e.at));
+  const icon = h("span", { class: "ico", "aria-hidden": "true" }, LOG_ICON[e.kind] ?? "");
+  const lines = String(e.text).split("\n");
+  if (e.kind === "thinking" || (e.kind === "output" && lines.length > 3) || (e.kind === "error" && lines.length > 3)) {
+    const label = e.kind === "thinking" ? "Thinking" : e.kind === "output" ? `Output · ${lines.length} lines` : "Error";
+    return h(
+      "div",
+      { class: `log-line ${e.kind}` },
+      time,
+      h("details", { class: "fold" }, h("summary", {}, icon, h("b", {}, label), " ", h("span", { class: "peek" }, lines[0].slice(0, 120))), h("pre", {}, e.text)),
+    );
+  }
+  return h("div", { class: `log-line ${e.kind}` }, time, h("span", { class: "txt" }, icon, e.text));
+}
+
+/** Append a line, with a header whenever a different agent starts writing. */
+function appendLogTo(/** @type {HTMLElement} */ box, /** @type {any} */ e) {
+  if (e.agentId && box.dataset.agent !== e.agentId) {
+    const a = agentById(e.agentId);
+    box.append(
+      h("div", { class: "log-agent" }, h("span", { class: "mini-avatar", style: `background:${colorFor(e.agentId)}` }, initials(a?.name ?? "?")), a?.name ?? "Agent"),
+    );
+  }
+  if (e.agentId) box.dataset.agent = e.agentId;
+  else if (e.kind === "user" || e.kind === "info") delete box.dataset.agent;
+  box.append(logLine(e));
 }
 
 function appendLog(/** @type {any} */ e) {
   const box = document.getElementById("log");
   if (!box) return;
-  const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
-  box.append(logLine(e));
+  const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 60;
+  appendLogTo(box, e);
   if (atBottom) box.scrollTop = box.scrollHeight;
 }
 
@@ -927,5 +941,4 @@ setInterval(() => {
   if (!document.querySelector(".card.dragging")) renderBoard();
 }, 60_000);
 
-renderActivity();
 connect();

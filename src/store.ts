@@ -5,7 +5,7 @@ import path from "node:path";
 import type { Agent, BoardState, Duty, LogEntry, LogKind, Settings, Task, TaskStatus } from "./types.ts";
 import { COLUMNS } from "./types.ts";
 
-export const MAX_LOG_ENTRIES = 400;
+export const MAX_LOG_ENTRIES = 2000;
 const SAVE_DELAY_MS = 150;
 
 export const REVIEWER_PERSONA =
@@ -194,16 +194,16 @@ export class Store extends EventEmitter {
     this.changed();
   }
 
-  log(id: string, kind: LogKind, text: string): LogEntry {
+  log(id: string, kind: LogKind, text: string, agentId?: string): LogEntry {
     const t = this.getTask(id);
-    const entry = this.pushLog(t, kind, text);
+    const entry = this.pushLog(t, kind, text, agentId);
     this.emit("log", { taskId: id, entry });
     this.scheduleSave();
     return entry;
   }
 
-  private pushLog(t: Task, kind: LogKind, text: string): LogEntry {
-    const entry: LogEntry = { at: now(), kind, text };
+  private pushLog(t: Task, kind: LogKind, text: string, agentId?: string): LogEntry {
+    const entry: LogEntry = agentId ? { at: now(), kind, text, agentId } : { at: now(), kind, text };
     t.log.push(entry);
     if (t.log.length > MAX_LOG_ENTRIES) t.log.splice(0, t.log.length - MAX_LOG_ENTRIES);
     return entry;

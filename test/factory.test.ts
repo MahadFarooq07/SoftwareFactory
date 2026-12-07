@@ -12,6 +12,28 @@ function setup(runner = new FakeRunner()) {
 }
 
 describe("Factory", () => {
+  it("writes the agent's thinking, tools and output into the card's log, marked with the agent", async () => {
+    const { factory, store } = setup(
+      new FakeRunner((o) => {
+        o.onEvent({ type: "thinking", text: "Plan: write it, test it." });
+        o.onEvent({ type: "tool", text: "Bash: npm test" });
+        o.onEvent({ type: "output", text: "1 passed" });
+        o.onEvent({ type: "output", text: "boom", error: true });
+        return { ok: true, summary: "Done." };
+      }),
+    );
+    factory.start();
+    const t = factory.createTask({ title: "Log it" });
+    await factory.idle();
+    const lines = store.getTask(t.id).log.filter((e) => e.agentId);
+    expect(lines.map((e) => [e.kind, e.text, e.agentId])).toEqual([
+      ["thinking", "Plan: write it, test it.", "agent-1"],
+      ["tool", "Bash: npm test", "agent-1"],
+      ["output", "1 passed", "agent-1"],
+      ["error", "boom", "agent-1"],
+    ]);
+  });
+
   it("moves a new task from To do through In progress to Review", async () => {
     const runner = new ControlledRunner();
     const { factory, store } = setup(runner as never);

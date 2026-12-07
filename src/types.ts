@@ -9,12 +9,14 @@ export const COLUMN_TITLES: Record<TaskStatus, string> = {
   done: "Done",
 };
 
-export type LogKind = "info" | "text" | "tool" | "result" | "error" | "user" | "comment";
+export type LogKind = "info" | "text" | "thinking" | "tool" | "output" | "result" | "error" | "user" | "comment";
 
 export interface LogEntry {
   at: string;
   kind: LogKind;
   text: string;
+  /** The agent whose run wrote this line, if any. */
+  agentId?: string;
 }
 
 /** What a run is for: building the card, or reviewing someone else's work on it. */
