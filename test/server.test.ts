@@ -94,7 +94,7 @@ describe("server", () => {
     const hello = await c.next((m) => m.type === "hello");
     expect(hello).toMatchObject({ claude: { found: true, version: "9.9.9" } });
     const snap = await c.next<Extract<ServerMessage, { type: "snapshot" }>>((m) => m.type === "snapshot");
-    expect(snap.agents.map((a) => a.name)).toEqual(["Ada", "Linus"]);
+    expect(snap.agents.map((a) => a.name)).toEqual(["Ada", "Linus", "Grace"]);
     c.ws.close();
   });
 
@@ -154,7 +154,7 @@ describe("server", () => {
     await c.call({ type: "updateAgent", agentId: id, paused: true });
     expect(store.getAgent(id)).toMatchObject({ name: "Grace", model: "opus", paused: true });
     await c.call({ type: "removeAgent", agentId: id });
-    expect(store.agents()).toHaveLength(2);
+    expect(store.agents()).toHaveLength(3);
     await c.call({ type: "updateSettings", permissionMode: "bypassPermissions" });
     expect(store.settings.permissionMode).toBe("bypassPermissions");
     expect((await c.call({ type: "updateSettings", permissionMode: "yolo" })).ok).toBe(false);

@@ -19,6 +19,12 @@ It starts a local server on http://127.0.0.1:4141, prints a link with an access 
 
 The board talks to the server over a WebSocket at `/ws`. Because agents can run commands on your machine, the server only listens on 127.0.0.1, and every socket must come from the board's own origin (or one you allow with `--allow-origin`) and carry the token.
 
+## Agents work as a team
+
+- **Builders** take To do cards. A big card gets split into subtasks with an order (the API before the UI); free agents build them in parallel, and the parent card waits, then gets put together at the end.
+- **Reviewers** take finished cards in Review. They run the work and either approve it or send it back with notes, and the builder continues its own session. Approved subtasks go to Done on their own; you give the final OK on the main card (or turn on auto-approve in Settings).
+- Agents do this through **board tools** (a small MCP server the board starts for each run): view the board, create and order cards, move and comment on cards, record a pull request, approve or request changes.
+
 ## How it works
 
 - **Runs on your subscription.** Agents run your installed `claude` CLI in headless mode (`claude -p --output-format stream-json`), so they use your Claude login. `ANTHROPIC_API_KEY` is removed from the agent's environment so a stray key never gets billed instead.

@@ -95,13 +95,15 @@ async function main(): Promise<void> {
   mkdirSync(home, { recursive: true });
   const store = Store.open(path.join(home, "state.json"), {
     workspaceRoot: path.join(home, "workspaces"),
-    permissionMode: "acceptEdits",
+    permissionMode: "auto",
+    autoApprove: false,
   });
 
   let runner: AgentRunner;
   let claude: ClaudeStatus;
+  let demo: DemoRunner | undefined;
   if (values.demo) {
-    runner = new DemoRunner();
+    runner = demo = new DemoRunner();
     claude = { found: false, demo: true };
   } else {
     const cli = new ClaudeCliRunner({ useApiKey: values["use-api-key"] });
@@ -109,7 +111,15 @@ async function main(): Promise<void> {
     claude = detectClaude(process.env.SOFTWAREFACTORY_CLAUDE_BIN ?? "claude");
   }
 
-  const factory = new Factory(store, runner, new SkillLibrary(path.join(home, "agents")));
+  // The board MCP server sits next to this file: board-mcp.js when built, board-mcp.ts under tsx.
+  const self = fileURLToPath(import.meta.url);
+  const mcpScript = path.join(here, `board-mcp${path.extname(self)}`);
+  const mcpServer = {
+    command: process.execPath,
+    args: self.endsWith(".ts") ? ["--import", "tsx", mcpScript] : [mcpScript],
+  };
+  const factory = new Factory(store, runner, new SkillLibrary(path.join(home, "agents")), { mcpServer: values.demo ? undefined : mcpServer });
+  demo?.attach((t, action, args) => factory.agentAction(t, action, args));
   const token = loadToken(home);
   const running = await startServer({
     factory,

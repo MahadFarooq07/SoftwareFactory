@@ -36,4 +36,4 @@ export class ControlledRunner implements AgentRunner {
   }
 }
 
-export const settings = { workspaceRoot: "/tmp/sf-test", permissionMode: "acceptEdits" as const };
+export const settings = { workspaceRoot: "/tmp/sf-test", permissionMode: "acceptEdits" as const, autoApprove: false };

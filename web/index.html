@@ -86,6 +86,13 @@
           <option value="haiku">Haiku</option>
         </select>
       </label>
+      <div>
+        <div class="mini-label" style="margin-bottom:6px">Picks up</div>
+        <div class="duties">
+          <label><input type="checkbox" name="duty-build" checked /> To do cards to build</label>
+          <label><input type="checkbox" name="duty-review" /> Review cards to review</label>
+        </div>
+      </div>
       <label>Persona <span class="hint">Who this agent is and how it works. Added to every task it runs.</span>
         <textarea name="role" rows="5" placeholder="You are a senior backend engineer. You write tests first, keep changes small, and explain trade-offs."></textarea>
       </label>
@@ -122,6 +129,7 @@
           <option value="dontAsk">Don't ask: skip anything that would need approval</option>
         </select>
       </label>
+      <label class="check"><input type="checkbox" name="autoApprove" /> When a reviewer agent approves a card, move it to Done without waiting for me</label>
       <div>
         <div class="mini-label" style="margin-bottom:6px">Board background</div>
         <div class="backdrops" id="backdrops"></div>
