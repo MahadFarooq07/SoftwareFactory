@@ -1,0 +1,209 @@
+import { spawn, spawnSync } from "node:child_process";
+import { mkdirSync } from "node:fs";
+import { createInterface } from "node:readline";
+
+export type RunEvent =
+  | { type: "session"; sessionId: string }
+  | { type: "text"; text: string }
+  | { type: "tool"; text: string }
+  | { type: "stderr"; text: string };
+
+export interface RunOptions {
+  prompt: string;
+  cwd: string;
+  /** Continue this Claude Code session instead of starting a new one. */
+  sessionId?: string;
+  model?: string;
+  permissionMode: string;
+  signal: AbortSignal;
+  onEvent: (event: RunEvent) => void;
+}
+
+export interface RunResult {
+  ok: boolean;
+  cancelled?: boolean;
+  summary: string;
+  sessionId?: string;
+  costUsd?: number;
+}
+
+/** Something that can carry out a task: the real Claude Code CLI, or a fake in tests. */
+export interface AgentRunner {
+  run(opts: RunOptions): Promise<RunResult>;
+}
+
+const SAFE_ARG = /^[\w.:\-\[\]/@]+$/;
+
+export interface ClaudeCliOptions {
+  /** Path or name of the Claude Code CLI. */
+  bin?: string;
+  /**
+   * Keep ANTHROPIC_API_KEY / ANTHROPIC_AUTH_TOKEN in the agent's environment.
+   * Off by default, so runs use your Claude subscription login instead of billing an API key.
+   */
+  useApiKey?: boolean;
+}
+
+/** One line of `claude -p --output-format stream-json`, reduced to what we read. */
+interface StreamLine {
+  type?: string;
+  subtype?: string;
+  session_id?: string;
+  is_error?: boolean;
+  result?: string;
+  total_cost_usd?: number;
+  message?: { content?: Array<{ type: string; text?: string; name?: string; input?: Record<string, unknown> }> };
+}
+
+/** A one-line description of a tool call, for the task log. */
+export function describeTool(name: string, input: Record<string, unknown> = {}): string {
+  const pick = ["description", "command", "file_path", "path", "pattern", "url", "query", "prompt"]
+    .map((k) => input[k])
+    .find((v): v is string => typeof v === "string" && v.length > 0);
+  const detail = pick ? `: ${pick.replace(/\s+/g, " ").slice(0, 160)}` : "";
+  return `${name}${detail}`;
+}
+
+/** Turn one stream-json line into log events, plus the final result if this is the last line. */
+export function parseStreamLine(raw: string): { events: RunEvent[]; result?: RunResult } {
+  let line: StreamLine;
+  try {
+    line = JSON.parse(raw) as StreamLine;
+  } catch {
+    return raw.trim() ? { events: [{ type: "stderr", text: raw.trim() }] } : { events: [] };
+  }
+  const events: RunEvent[] = [];
+  if (line.type === "system" && line.subtype === "init" && line.session_id) {
+    events.push({ type: "session", sessionId: line.session_id });
+  } else if (line.type === "assistant") {
+    for (const block of line.message?.content ?? []) {
+      if (block.type === "text" && block.text?.trim()) events.push({ type: "text", text: block.text.trim() });
+      if (block.type === "tool_use" && block.name) events.push({ type: "tool", text: describeTool(block.name, block.input) });
+    }
+  } else if (line.type === "result") {
+    const ok = line.subtype === "success" && !line.is_error;
+    return {
+      events,
+      result: {
+        ok,
+        summary: line.result?.trim() || (ok ? "Finished." : `Run ended: ${line.subtype ?? "error"}`),
+        sessionId: line.session_id,
+        costUsd: line.total_cost_usd,
+      },
+    };
+  }
+  return { events };
+}
+
+function killTree(pid: number | undefined): void {
+  if (!pid) return;
+  try {
+    if (process.platform === "win32") spawnSync("taskkill", ["/pid", String(pid), "/T", "/F"], { windowsHide: true });
+    else process.kill(-pid, "SIGTERM");
+  } catch {
+    /* already gone */
+  }
+}
+
+/**
+ * Runs a task with your local Claude Code CLI in headless mode:
+ * `claude -p --output-format stream-json`, prompt on stdin, in the task's folder.
+ */
+export class ClaudeCliRunner implements AgentRunner {
+  private readonly bin: string;
+  private readonly useApiKey: boolean;
+
+  constructor(opts: ClaudeCliOptions = {}) {
+    this.bin = opts.bin ?? process.env.SOFTWAREFACTORY_CLAUDE_BIN ?? "claude";
+    this.useApiKey = opts.useApiKey ?? false;
+  }
+
+  buildArgs(opts: Pick<RunOptions, "sessionId" | "model" | "permissionMode">): string[] {
+    const args = ["-p", "--output-format", "stream-json", "--verbose", "--permission-mode", opts.permissionMode];
+    if (opts.model) args.push("--model", opts.model);
+    if (opts.sessionId) args.push("--resume", opts.sessionId);
+    for (const a of args) {
+      if (!SAFE_ARG.test(a)) throw new Error(`Unsafe CLI argument: ${a}`);
+    }
+    return args;
+  }
+
+  run(opts: RunOptions): Promise<RunResult> {
+    mkdirSync(opts.cwd, { recursive: true });
+    const env = { ...process.env };
+    if (!this.useApiKey) {
+      delete env.ANTHROPIC_API_KEY;
+      delete env.ANTHROPIC_AUTH_TOKEN;
+    }
+    const isWindows = process.platform === "win32";
+    let args: string[];
+    try {
+      args = this.buildArgs(opts);
+    } catch (err) {
+      return Promise.resolve({ ok: false, summary: (err as Error).message });
+    }
+
+    return new Promise((resolve) => {
+      const child = spawn(this.bin, args, {
+        cwd: opts.cwd,
+        env,
+        // On Windows `claude` is a .cmd shim, which needs a shell. Every argument is checked by SAFE_ARG,
+        // and the prompt goes over stdin, so nothing user-written reaches the shell.
+        shell: isWindows,
+        detached: !isWindows,
+        stdio: ["pipe", "pipe", "pipe"],
+        windowsHide: true,
+      });
+
+      let result: RunResult | undefined;
+      let sessionId = opts.sessionId;
+      let stderrTail = "";
+      let settled = false;
+      const finish = (r: RunResult) => {
+        if (settled) return;
+        settled = true;
+        opts.signal.removeEventListener("abort", onAbort);
+        resolve({ ...r, sessionId: r.sessionId ?? sessionId });
+      };
+      const onAbort = () => {
+        killTree(child.pid);
+        finish({ ok: false, cancelled: true, summary: "Cancelled." });
+      };
+      if (opts.signal.aborted) return onAbort();
+      opts.signal.addEventListener("abort", onAbort);
+
+      createInterface({ input: child.stdout }).on("line", (raw) => {
+        const parsed = parseStreamLine(raw);
+        for (const e of parsed.events) {
+          if (e.type === "session") sessionId = e.sessionId;
+          opts.onEvent(e);
+        }
+        if (parsed.result) result = parsed.result;
+      });
+      child.stderr.on("data", (chunk: Buffer) => {
+        stderrTail = (stderrTail + chunk.toString("utf8")).slice(-4000);
+      });
+
+      child.on("error", (err: NodeJS.ErrnoException) => {
+        const summary =
+          err.code === "ENOENT"
+            ? `Could not find the Claude Code CLI ("${this.bin}"). Install it with "npm install -g @anthropic-ai/claude-code", run "claude" once to sign in, then try again.`
+            : `Could not start Claude Code: ${err.message}`;
+        finish({ ok: false, summary });
+      });
+      child.on("close", (code) => {
+        if (result) return finish(result);
+        const tail = stderrTail.trim();
+        finish({
+          ok: false,
+          summary: `Claude Code exited with code ${code} before finishing.${tail ? `\n${tail}` : ""}`,
+        });
+      });
+
+      child.stdin.on("error", () => {
+        /* the process may exit before reading stdin; "close" reports it */
+      });
+      child.stdin.end(opts.prompt);
+    });
+  }
+}
