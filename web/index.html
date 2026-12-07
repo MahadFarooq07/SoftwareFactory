@@ -1,5 +1,120 @@
 <!doctype html>
 <html lang="en">
-<head><meta charset="utf-8"><title>SoftwareFactory</title></head>
-<body><p>SoftwareFactory is running. The board UI arrives in the next release.</p></body>
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>SoftwareFactory</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div id="app" class="app">
+    <aside class="sidebar">
+      <div class="brand">
+        <img src="favicon.svg" alt="" width="22" height="22" />
+        <span>SoftwareFactory</span>
+      </div>
+
+      <div class="conn" id="conn"><span class="dot"></span><span class="conn-text">Connecting…</span></div>
+
+      <div class="side-head">
+        <h2>Agents</h2>
+        <button class="icon-btn" id="add-agent" title="Add an agent" aria-label="Add an agent">+</button>
+      </div>
+      <ul class="agents" id="agents"></ul>
+
+      <div class="side-head activity-head"><h2>Live activity</h2></div>
+      <ul class="activity" id="activity"></ul>
+
+      <div class="side-foot">
+        <div class="claude" id="claude-status"></div>
+        <button class="ghost" id="open-settings">Settings</button>
+      </div>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <div>
+          <h1>Board</h1>
+          <p class="sub" id="summary">Loading…</p>
+        </div>
+        <div class="top-actions">
+          <input id="search" class="search" type="search" placeholder="Filter tasks" aria-label="Filter tasks" />
+          <button class="primary" id="new-task">New task <kbd>N</kbd></button>
+        </div>
+      </header>
+      <section class="board" id="board" aria-label="Kanban board"></section>
+    </main>
+
+    <aside class="drawer" id="drawer" aria-hidden="true"></aside>
+  </div>
+
+  <div class="gate" id="gate" hidden>
+    <div class="gate-card">
+      <img src="favicon.svg" alt="" width="40" height="40" />
+      <h1>Open the board from your terminal</h1>
+      <p>This page needs the access link that SoftwareFactory printed when it started. Run it, then open the <b>Board</b> link it shows:</p>
+      <pre>npx github:MahadFarooq07/SoftwareFactory</pre>
+    </div>
+  </div>
+
+  <dialog id="task-dialog" class="dialog">
+    <form method="dialog" id="task-form">
+      <h2>New task</h2>
+      <label>Title<input name="title" required maxlength="300" placeholder="Build a CLI that converts CSV to JSON" autocomplete="off" /></label>
+      <label>Details<textarea name="description" rows="6" placeholder="What should it do? Any stack, constraints or examples?"></textarea></label>
+      <details>
+        <summary>Work in an existing folder</summary>
+        <label>Folder on this computer<input name="workspace" placeholder="Leave empty for a fresh folder" autocomplete="off" /></label>
+      </details>
+      <div class="dialog-actions">
+        <button type="button" class="ghost" data-close>Cancel</button>
+        <button type="submit" class="primary">Create task</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="agent-dialog" class="dialog">
+    <form method="dialog" id="agent-form">
+      <h2 id="agent-dialog-title">Add agent</h2>
+      <label>Name<input name="name" required maxlength="60" autocomplete="off" /></label>
+      <label>Model
+        <select name="model">
+          <option value="">Your Claude Code default</option>
+          <option value="opus">Opus</option>
+          <option value="sonnet">Sonnet</option>
+          <option value="haiku">Haiku</option>
+        </select>
+      </label>
+      <label>Role <span class="hint">(optional, added to every task it runs)</span><textarea name="role" rows="3" placeholder="You write tests first and keep changes small."></textarea></label>
+      <div class="dialog-actions">
+        <button type="button" class="ghost" data-close>Cancel</button>
+        <button type="submit" class="primary">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="settings-dialog" class="dialog">
+    <form method="dialog" id="settings-form">
+      <h2>Settings</h2>
+      <label>New task folders go in<input name="workspaceRoot" autocomplete="off" /></label>
+      <label>Agent permissions
+        <select name="permissionMode">
+          <option value="acceptEdits">Edit files freely, ask before other actions (safest)</option>
+          <option value="auto">Auto: Claude Code decides what is safe</option>
+          <option value="bypassPermissions">Full access: run any command without asking</option>
+          <option value="dontAsk">Don't ask: skip anything that would need approval</option>
+        </select>
+      </label>
+      <p class="hint">Agents run headless, so nobody can answer a permission prompt. With the safest setting an agent may stop when it needs to run commands such as tests; "Auto" or "Full access" let it finish on its own.</p>
+      <div class="dialog-actions">
+        <button type="button" class="ghost" data-close>Cancel</button>
+        <button type="submit" class="primary">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div class="toasts" id="toasts" aria-live="polite"></div>
+  <script type="module" src="app.js"></script>
+</body>
 </html>
