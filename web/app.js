@@ -192,6 +192,7 @@ function render() {
   }
   renderAgents();
   renderSummary();
+  renderAlerts();
   if (agentDialog.open) {
     renderSkills();
     renderInvite();
@@ -215,6 +216,54 @@ function renderSummary() {
   if (cost > 0) parts.push(`$${cost.toFixed(2)} of Claude usage`);
   $("#summary").textContent = parts.join(" · ");
 }
+
+// ---------------------------------------------------------------- alerts when a card needs you
+
+const canNotify = "Notification" in window;
+let notifyOn = canNotify && Notification.permission === "granted" && localStorage.getItem("sf-notify") === "on";
+/** @type {Set<string> | null} */
+let waitingBefore = null;
+
+/** A card in Review that no agent is about to look at: it waits for you. */
+function needsYou(/** @type {any} */ t) {
+  return t.status === "review" && !t.agentId && !t.needsReview;
+}
+
+/** The tab title counts the cards waiting for you; with alerts on, each new one pops up while the board is in the background. */
+function renderAlerts() {
+  const waiting = state.tasks.filter(needsYou);
+  document.title = waiting.length ? `(${waiting.length}) SoftwareFactory` : "SoftwareFactory";
+  if (waitingBefore && notifyOn && document.hidden) {
+    for (const t of waiting) {
+      if (waitingBefore.has(t.id)) continue;
+      const n = new Notification(t.title, { body: labelsFor(t)[0]?.[1] ?? "Waiting for you", tag: t.id, icon: "favicon.svg" });
+      n.onclick = () => {
+        window.focus();
+        openDrawer(t.id);
+        n.close();
+      };
+    }
+  }
+  waitingBefore = new Set(waiting.map((/** @type {any} */ t) => t.id));
+  const bell = $("#notify");
+  bell.hidden = !canNotify;
+  bell.setAttribute("aria-pressed", String(notifyOn));
+  bell.title = notifyOn ? "Alerts on: you get a notification when a card needs you. Click to turn off." : "Tell me when a card needs me";
+}
+
+$("#notify").addEventListener("click", async () => {
+  if (notifyOn) {
+    notifyOn = false;
+    localStorage.setItem("sf-notify", "off");
+    toast("Alerts off.");
+  } else {
+    const ok = (await Notification.requestPermission()) === "granted";
+    notifyOn = ok;
+    localStorage.setItem("sf-notify", ok ? "on" : "off");
+    toast(ok ? "Alerts on. You'll get a notification when a card needs you." : "Your browser blocked notifications for this page.");
+  }
+  renderAlerts();
+});
 
 function matches(/** @type {any} */ t) {
   if (!filter) return true;
