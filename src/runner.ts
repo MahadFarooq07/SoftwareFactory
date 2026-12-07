@@ -25,6 +25,8 @@ export interface RunOptions {
   permissionMode: string;
   signal: AbortSignal;
   onEvent: (event: RunEvent) => void;
+  /** Claude Code tools this run may not use. */
+  disallowedTools?: string[];
 }
 
 export interface RunResult {
@@ -160,12 +162,13 @@ export class ClaudeCliRunner implements AgentRunner {
     this.useApiKey = opts.useApiKey ?? false;
   }
 
-  buildArgs(opts: Pick<RunOptions, "sessionId" | "model" | "permissionMode" | "pluginDir" | "mcpConfig">): string[] {
+  buildArgs(opts: Pick<RunOptions, "sessionId" | "model" | "permissionMode" | "pluginDir" | "mcpConfig" | "disallowedTools">): string[] {
     const args = ["-p", "--output-format", "stream-json", "--verbose", "--permission-mode", opts.permissionMode];
     if (opts.model) args.push("--model", opts.model);
     if (opts.sessionId) args.push("--resume", opts.sessionId);
     if (opts.pluginDir) args.push("--plugin-dir", opts.pluginDir);
     if (opts.mcpConfig) args.push("--mcp-config", opts.mcpConfig, "--allowedTools", "mcp__board");
+    if (opts.disallowedTools?.length) args.push("--disallowedTools", opts.disallowedTools.join(","));
     for (const a of args) {
       if (!a || UNSAFE_ARG.test(a)) throw new Error(`Unsafe CLI argument: ${a}`);
     }

@@ -1,5 +1,5 @@
-import type { Agent, Duty, LogEntry, Settings, Snapshot, Task, TaskStatus } from "./types.ts";
-import { COLUMNS } from "./types.ts";
+import type { Agent, Capability, Duty, LogEntry, PermissionMode, Settings, Snapshot, Task, TaskStatus } from "./types.ts";
+import { CAPABILITIES, COLUMNS } from "./types.ts";
 
 /** A task as the board sees it: without its log, which is fetched on demand. */
 export type TaskCard = Omit<Task, "log"> & { logCount: number; lastLog?: LogEntry };
@@ -14,8 +14,18 @@ export type ClientMessage =
   | { type: "cancel"; taskId: string }
   | { type: "deleteTask"; taskId: string }
   | { type: "getLog"; taskId: string }
-  | { type: "addAgent"; name: string; model?: string; role?: string; duties?: Duty[] }
-  | { type: "updateAgent"; agentId: string; name?: string; model?: string; role?: string; paused?: boolean; duties?: Duty[] }
+  | { type: "addAgent"; name: string; model?: string; role?: string; duties?: Duty[]; blocked?: Capability[]; permissionMode?: PermissionMode | "" }
+  | {
+      type: "updateAgent";
+      agentId: string;
+      name?: string;
+      model?: string;
+      role?: string;
+      paused?: boolean;
+      duties?: Duty[];
+      blocked?: Capability[];
+      permissionMode?: PermissionMode | "";
+    }
   | { type: "removeAgent"; agentId: string }
   | { type: "addSkill"; agentId: string; fileName: string; content: string }
   | { type: "removeSkill"; agentId: string; name: string }
@@ -50,6 +60,21 @@ function model(o: Record<string, unknown>): string | undefined {
   const m = str(o, "model", false, 100);
   if (m && !MODEL.test(m)) throw new Error("Model must be a name like opus, sonnet or claude-opus-5-5");
   return m;
+}
+
+function blocked(o: Record<string, unknown>): Capability[] | undefined {
+  if (o.blocked === undefined) return undefined;
+  if (!Array.isArray(o.blocked) || !o.blocked.every((c) => CAPABILITIES.includes(c as Capability))) {
+    throw new Error(`blocked must be a list of ${CAPABILITIES.join(", ")}`);
+  }
+  return o.blocked as Capability[];
+}
+
+function agentMode(o: Record<string, unknown>): PermissionMode | "" | undefined {
+  const m = str(o, "permissionMode", false, 40);
+  if (m === undefined || m === "") return m;
+  if (!PERMISSION_MODES.includes(m as PermissionMode)) throw new Error(`Unknown permission mode: ${m}`);
+  return m as PermissionMode;
 }
 
 function duties(o: Record<string, unknown>): Duty[] | undefined {
@@ -110,7 +135,16 @@ export function parseClientMessage(raw: string): ClientEnvelope {
     case "sendBack":
       return { id, type: "sendBack", taskId: taskId(), notes: str(o, "notes", true)! };
     case "addAgent":
-      return { id, type: "addAgent", name: str(o, "name", true, 60)!, model: model(o), role: str(o, "role", false, 20_000), duties: duties(o) };
+      return {
+        id,
+        type: "addAgent",
+        name: str(o, "name", true, 60)!,
+        model: model(o),
+        role: str(o, "role", false, 20_000),
+        duties: duties(o),
+        blocked: blocked(o),
+        permissionMode: agentMode(o),
+      };
     case "updateAgent": {
       if (o.paused !== undefined && typeof o.paused !== "boolean") throw new Error("paused must be true or false");
       return {
@@ -122,6 +156,8 @@ export function parseClientMessage(raw: string): ClientEnvelope {
         role: str(o, "role", false, 20_000),
         paused: o.paused as boolean | undefined,
         duties: duties(o),
+        blocked: blocked(o),
+        permissionMode: agentMode(o),
       };
     }
     case "removeAgent":

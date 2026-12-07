@@ -40,7 +40,7 @@ Agents run on your Claude login, not an API key.
 | **Review** | A reviewer agent checks the work. It approves it or sends it back with notes, and the builder fixes it. |
 | **Done** | You approved it (or turn on auto-approve in Settings). |
 
-Click any card to see its live log, its subtasks, the review notes, and its pull request.
+Click any card to watch its agent think and work, live: its thinking, every command it runs and the output. The card also shows its subtasks, the review notes, and its pull request.
 
 ## Work on your own repo
 
@@ -52,11 +52,13 @@ Open **Settings** and set **Git repository** to a folder on your computer. Then 
 
 ## Agents
 
-The sidebar lists your agents. Click one to:
+The sidebar lists your agents. Click one to open its editor, where you can:
 
 - give it a **persona** ("You write tests first"),
 - upload **skills** (Markdown files with instructions it should follow),
-- choose a **model** and whether it **builds**, **reviews**, or both,
+- choose its **model** (Opus, Sonnet, Haiku, or any model id),
+- choose whether it **builds**, **reviews**, or both,
+- choose what it **can do**: edit files, run commands, use the web, and its permission level,
 - pause it.
 
 Add more agents for more work in parallel.

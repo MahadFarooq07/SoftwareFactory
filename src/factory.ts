@@ -8,7 +8,7 @@ import { feedbackPrompt, reviewPrompt, taskPrompt } from "./prompts.ts";
 import type { SkillLibrary } from "./skills.ts";
 import type { Store } from "./store.ts";
 import type { Agent, AgentView, Duty, RunKind, Snapshot, Task, TaskStatus } from "./types.ts";
-import { COLUMN_TITLES } from "./types.ts";
+import { CAPABILITY_TOOLS, COLUMN_TITLES } from "./types.ts";
 
 /** After this many automatic reviews of one card, a person decides. Stops endless ping-pong. */
 export const MAX_AUTO_REVIEWS = 3;
@@ -210,7 +210,8 @@ export class Factory {
         pluginDir: this.skills?.pluginDirIfAny(agent.id),
         mcpConfig,
         boardToken: token,
-        permissionMode: this.store.settings.permissionMode,
+        permissionMode: agent.permissionMode ?? this.store.settings.permissionMode,
+        disallowedTools: (agent.blocked ?? []).flatMap((c) => CAPABILITY_TOOLS[c]),
         signal: controller.signal,
         onEvent,
       });
@@ -561,13 +562,13 @@ export class Factory {
     this.tick();
   }
 
-  addAgent(input: { name: string; model?: string; role?: string; duties?: Duty[] }): Agent {
+  addAgent(input: Parameters<Store["addAgent"]>[0]): Agent {
     const a = this.store.addAgent(input);
     this.tick();
     return a;
   }
 
-  updateAgent(id: string, patch: Partial<Omit<Agent, "id">>): Agent {
+  updateAgent(id: string, patch: Parameters<Store["updateAgent"]>[1]): Agent {
     const a = this.store.updateAgent(id, patch);
     this.tick();
     return a;

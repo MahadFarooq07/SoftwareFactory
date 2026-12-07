@@ -421,7 +421,7 @@ function renderAgents() {
         {
           class: `agent${a.busy ? " busy" : ""}${a.paused ? " paused" : ""}`,
           title: a.role || undefined,
-          onclick: () => (a.busy && a.taskId ? openDrawer(a.taskId) : openAgentDialog(a)),
+          onclick: () => openAgentDialog(a),
         },
         h("div", { class: "avatar", style: `background:${colorFor(a.id)}` }, initials(a.name)),
         h(
@@ -783,8 +783,23 @@ function openAgentDialog(/** @type {any} */ agent) {
   const els = agentForm.elements;
   /** @type {HTMLInputElement} */ (els.namedItem("name")).value = agent?.name ?? "";
   const model = /** @type {HTMLSelectElement} */ (els.namedItem("model"));
-  if (agent?.model && ![...model.options].some((o) => o.value === agent.model)) model.append(h("option", { value: agent.model }, agent.model));
-  model.value = agent?.model ?? "";
+  const known = [...model.options].some((o) => o.value === (agent?.model ?? ""));
+  model.value = known ? agent?.model ?? "" : "__other";
+  /** @type {HTMLInputElement} */ (els.namedItem("modelOther")).value = known ? "" : agent.model;
+  $("#model-other-wrap").hidden = model.value !== "__other";
+  const blocked = agent?.blocked ?? [];
+  for (const c of ["edit", "run", "web"]) /** @type {HTMLInputElement} */ (els.namedItem(`cap-${c}`)).checked = !blocked.includes(c);
+  /** @type {HTMLSelectElement} */ (els.namedItem("agentPermission")).value = agent?.permissionMode ?? "";
+  const now = $("#agent-now");
+  const task = agent?.busy ? taskById(agent.taskId) : null;
+  now.hidden = !task;
+  if (task)
+    now.replaceChildren(
+      h("span", { class: "live-dot" }, agent.doing === "review" ? "Reviewing" : "Building"),
+      " ",
+      h("b", {}, task.title),
+      h("button", { type: "button", class: "mini", onclick: () => (agentDialog.close(), openDrawer(task.id)) }, "Watch it work"),
+    );
   /** @type {HTMLTextAreaElement} */ (els.namedItem("role")).value = agent?.role ?? "";
   const duties = agent?.duties ?? ["build"];
   /** @type {HTMLInputElement} */ (els.namedItem("duty-build")).checked = duties.includes("build");
@@ -813,6 +828,12 @@ function openAgentDialog(/** @type {any} */ agent) {
   renderSkills();
   if (!agentDialog.open) agentDialog.showModal();
 }
+
+agentForm.elements.namedItem("model")?.addEventListener("change", (e) => {
+  const other = /** @type {HTMLSelectElement} */ (e.target).value === "__other";
+  $("#model-other-wrap").hidden = !other;
+  if (other) /** @type {HTMLInputElement} */ (agentForm.elements.namedItem("modelOther")).focus();
+});
 
 $("#persona-upload").addEventListener("click", () => $("#persona-file").click());
 $("#persona-file").addEventListener("change", async (e) => {
@@ -848,7 +869,11 @@ agentForm.addEventListener("submit", async (e) => {
   const f = new FormData(agentForm);
   const duties = [f.get("duty-build") ? "build" : null, f.get("duty-review") ? "review" : null].filter(Boolean);
   if (!duties.length) return toast("Pick at least one thing this agent does.", true);
-  const body = { name: String(f.get("name") ?? ""), model: String(f.get("model") ?? ""), role: String(f.get("role") ?? ""), duties };
+  const picked = String(f.get("model") ?? "");
+  const model = picked === "__other" ? String(f.get("modelOther") ?? "").trim() : picked;
+  if (picked === "__other" && !model) return toast("Type a model id, or pick one from the list.", true);
+  const blocked = ["edit", "run", "web"].filter((c) => !f.get(`cap-${c}`));
+  const body = { name: String(f.get("name") ?? ""), model, role: String(f.get("role") ?? ""), duties, blocked, permissionMode: String(f.get("agentPermission") ?? "") };
   if (editingAgentId) {
     if (await act({ type: "updateAgent", agentId: editingAgentId, ...body })) {
       agentDialog.close();

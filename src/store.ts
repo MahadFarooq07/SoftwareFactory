@@ -2,7 +2,7 @@ import { EventEmitter } from "node:events";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
-import type { Agent, BoardState, Duty, LogEntry, LogKind, Settings, Task, TaskStatus } from "./types.ts";
+import { CAPABILITIES, type Agent, type BoardState, type Capability, type Duty, type LogEntry, type LogKind, type PermissionMode, type Settings, type Task, type TaskStatus } from "./types.ts";
 import { COLUMNS } from "./types.ts";
 
 export const MAX_LOG_ENTRIES = 2000;
@@ -23,6 +23,10 @@ const DUTIES: Duty[] = ["build", "review"];
 export function cleanDuties(d: unknown): Duty[] {
   const list = Array.isArray(d) ? d.filter((x): x is Duty => DUTIES.includes(x as Duty)) : [];
   return list.length ? [...new Set(list)] : ["build"];
+}
+
+export function cleanBlocked(b: unknown): Capability[] {
+  return Array.isArray(b) ? [...new Set(b.filter((x): x is Capability => CAPABILITIES.includes(x as Capability)))] : [];
 }
 
 export function emptyState(settings: Settings): BoardState {
@@ -209,7 +213,7 @@ export class Store extends EventEmitter {
     return entry;
   }
 
-  addAgent(input: { name: string; model?: string; role?: string; duties?: Duty[] }): Agent {
+  addAgent(input: { name: string; model?: string; role?: string; duties?: Duty[]; blocked?: Capability[]; permissionMode?: PermissionMode | "" }): Agent {
     const name = input.name.trim();
     if (!name) throw new Error("An agent needs a name");
     const agent: Agent = {
@@ -220,12 +224,15 @@ export class Store extends EventEmitter {
       paused: false,
       duties: cleanDuties(input.duties),
     };
+    const blocked = cleanBlocked(input.blocked);
+    if (blocked.length) agent.blocked = blocked;
+    if (input.permissionMode) agent.permissionMode = input.permissionMode;
     this.state.agents.push(agent);
     this.changed();
     return agent;
   }
 
-  updateAgent(id: string, patch: Partial<Omit<Agent, "id">>): Agent {
+  updateAgent(id: string, patch: Partial<Omit<Agent, "id" | "permissionMode">> & { permissionMode?: PermissionMode | "" }): Agent {
     const a = this.getAgent(id);
     if (patch.name !== undefined) {
       if (!patch.name.trim()) throw new Error("An agent needs a name");
@@ -235,6 +242,15 @@ export class Store extends EventEmitter {
     if (patch.role !== undefined) a.role = patch.role.trim();
     if (patch.paused !== undefined) a.paused = patch.paused;
     if (patch.duties !== undefined) a.duties = cleanDuties(patch.duties);
+    if (patch.blocked !== undefined) {
+      const blocked = cleanBlocked(patch.blocked);
+      if (blocked.length) a.blocked = blocked;
+      else delete a.blocked;
+    }
+    if (patch.permissionMode !== undefined) {
+      if (patch.permissionMode) a.permissionMode = patch.permissionMode;
+      else delete a.permissionMode;
+    }
     this.changed();
     return a;
   }

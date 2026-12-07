@@ -12,6 +12,26 @@ function setup(runner = new FakeRunner()) {
 }
 
 describe("Factory", () => {
+  it("runs each agent with its own model, permissions and limits", async () => {
+    const runner = new FakeRunner();
+    const { factory, store } = setup(runner);
+    store.removeAgent("agent-2");
+    factory.updateAgent("agent-1", { model: "claude-opus-5-5", blocked: ["run", "web"], permissionMode: "bypassPermissions" });
+    expect(store.getAgent("agent-1")).toMatchObject({ blocked: ["run", "web"], permissionMode: "bypassPermissions" });
+    factory.start();
+    factory.createTask({ title: "Limited" });
+    await factory.idle();
+    const o = runner.calls[0]!;
+    expect(o.model).toBe("claude-opus-5-5");
+    expect(o.permissionMode).toBe("bypassPermissions");
+    expect(o.disallowedTools).toEqual(["Bash", "WebFetch", "WebSearch"]);
+    expect(o.prompt).toContain("You can't run shell commands, or use the web");
+
+    factory.updateAgent("agent-1", { blocked: [], permissionMode: "" });
+    expect(store.getAgent("agent-1").blocked).toBeUndefined();
+    expect(store.getAgent("agent-1").permissionMode).toBeUndefined();
+  });
+
   it("writes the agent's thinking, tools and output into the card's log, marked with the agent", async () => {
     const { factory, store } = setup(
       new FakeRunner((o) => {

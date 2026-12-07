@@ -159,6 +159,10 @@ describe("server", () => {
     await c.call({ type: "updateSettings", permissionMode: "bypassPermissions" });
     expect(store.settings.permissionMode).toBe("bypassPermissions");
     expect((await c.call({ type: "updateSettings", permissionMode: "yolo" })).ok).toBe(false);
+    expect((await c.call({ type: "updateAgent", agentId: "agent-1", blocked: ["edit"], permissionMode: "auto" })).ok).toBe(true);
+    expect(store.getAgent("agent-1")).toMatchObject({ blocked: ["edit"], permissionMode: "auto" });
+    expect((await c.call({ type: "updateAgent", agentId: "agent-1", blocked: ["fly"] })).ok).toBe(false);
+    expect((await c.call({ type: "updateAgent", agentId: "agent-1", permissionMode: "yolo" })).ok).toBe(false);
     c.ws.close();
   });
 
