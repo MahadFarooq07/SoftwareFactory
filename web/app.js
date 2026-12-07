@@ -730,7 +730,45 @@ function closeDrawer() {
   renderBoard();
 }
 
-const COVER = { todo: "#8590a2", in_progress: "#579dff", review: "#f5cd47", done: "#4bce97" };
+/** What happens next on a card, and the buttons for it. The first button is the one main action. */
+function nextStep(/** @type {any} */ t) {
+  const st = statusOf(t);
+  const agent = agentById(t.agentId);
+  const run = t.runs.at(-1);
+  const build = lastBuild(t);
+  const approve = () => act({ type: "approve", taskId: t.id });
+  const again = () => act({ type: "moveTask", taskId: t.id, status: "todo" });
+  const btn = (/** @type {string} */ cls, /** @type {string} */ icon, /** @type {string} */ text, /** @type {() => any} */ onclick) => h("button", { type: "button", class: `btn ${cls}`, onclick }, svg(icon), text);
+  const reviewers = state.agents.some((a) => a.duties?.includes("review") && !a.paused);
+  const askReviewer = reviewers ? btn("quiet", "eye", "Ask a reviewer", () => act({ type: "requestReview", taskId: t.id })) : null;
+  const toChanges = btn("secondary", "message", "Request changes", () => /** @type {HTMLElement|null} */ (document.querySelector(".sendback textarea"))?.focus());
+  if (t.status === "in_progress") {
+    return { text: `${agent?.name ?? "An agent"} is building this. Type in the terminal below to steer it while it works.`, actions: [btn("secondary", "stop", "Stop", () => act({ type: "cancel", taskId: t.id }))] };
+  }
+  if (t.status === "todo") {
+    const blockers = blockersOf(t);
+    if (blockers.length) {
+      const own = childrenOf(t).length > 0;
+      const what = blockers.length === 1 ? (own ? "its subtask is" : "the card it waits on is") : own ? `its ${blockers.length} subtasks are` : `the ${blockers.length} cards it waits on are`;
+      return { text: `Starts by itself once ${what} done.`, actions: [] };
+    }
+    const free = state.agents.some((a) => a.duties?.includes("build") && !a.paused && !a.busy);
+    return { text: free ? "A builder picks this up in a moment." : "Waiting for a free builder. All of them are busy or paused.", actions: [] };
+  }
+  if (t.status === "review") {
+    if (t.agentId) return { text: `${agent?.name ?? "An agent"} is reviewing this.`, actions: [btn("secondary", "stop", "Stop review", () => act({ type: "cancel", taskId: t.id }))] };
+    if (t.needsReview) return { text: "Waiting for a free reviewer agent. You can approve it yourself instead.", actions: [btn("quiet", "check", "Approve now", approve)] };
+    if (build?.outcome === "error") return { text: "The last run failed. Read what went wrong below, then run it again or tell the agent what to change.", actions: [btn("primary", "rotate", "Run again", again)] };
+    if (build?.outcome === "cancelled" || run?.outcome === "cancelled") return { text: "Stopped before it finished. Run it again when you're ready.", actions: [btn("primary", "rotate", "Run again", again), btn("quiet", "check", "Approve as is", approve)] };
+    const approved = st.tone === "green";
+    return {
+      text: approved ? `${agentById(t.review?.agentId)?.name ?? "The reviewer"} approved this. Look over the summary${t.prUrl ? " and the pull request" : ""}, then give your OK.` : `Ready for your review. Look over the summary${t.prUrl ? " and the pull request" : ""}, then approve it or ask for changes.`,
+      actions: [btn("success", "check", "Approve", approve), t.sessionId ? toChanges : null, approved ? null : askReviewer].filter(Boolean),
+    };
+  }
+  if (t.prUrl && t.pr?.state === "open") return { text: `Done. Pull request${t.pr.number ? ` #${t.pr.number}` : ""} is open${t.pr.checks === "passing" ? " and its checks pass" : ""}.`, actions: [h("a", { class: "btn secondary", href: t.prUrl, target: "_blank", rel: "noopener noreferrer" }, svg("external"), "Open pull request")] };
+  return { text: t.pr?.state === "merged" ? "Done and merged." : "Done.", actions: [btn("quiet", "undo", "Reopen", () => act({ type: "moveTask", taskId: t.id, status: "review" }))] };
+}
 
 function renderDrawer() {
   const t = taskById(selectedId);
@@ -742,53 +780,23 @@ function renderDrawer() {
     refreshLogOnly(t);
     return;
   }
+  const scroller = drawer.querySelector(".card-back");
+  const keepScroll = scroller?.getAttribute("data-id") === t.id ? scroller.scrollTop : 0;
   const agent = agentById(t.agentId);
   const lastAgent = agentById(t.runs.at(-1)?.agentId);
   const run = t.runs.at(-1);
   const col = COLUMNS.find((c) => c.id === t.status);
+  const st = statusOf(t);
+  const step = nextStep(t);
 
   const title = h("input", { class: "title-input", value: t.title, maxlength: "300", "aria-label": "Title" });
   title.addEventListener("change", () => act({ type: "updateTask", taskId: t.id, title: /** @type {HTMLInputElement} */ (title).value }));
-  const desc = h("textarea", { class: "desc-input", rows: "4", placeholder: "Add a more detailed description for the agent…", "aria-label": "Description" }, t.description);
+  const desc = h("textarea", { class: "desc-input", rows: t.description ? "3" : "2", placeholder: "Add details for the agent: what it should do, constraints, examples…", "aria-label": "Description" }, t.description);
   desc.addEventListener("change", () => act({ type: "updateTask", taskId: t.id, description: /** @type {HTMLTextAreaElement} */ (desc).value }));
 
-  const side = [];
-  if (t.status === "in_progress") side.push(h("button", { class: "ghost", onclick: () => act({ type: "cancel", taskId: t.id }) }, svg("stop"), "Stop agent"));
-  if (t.status === "review") {
-    side.push(h("button", { class: "success", onclick: () => act({ type: "approve", taskId: t.id }) }, svg("check"), "Approve"));
-    if (!t.needsReview && !t.agentId && state.agents.some((a) => a.duties?.includes("review") && !a.paused)) {
-      side.push(h("button", { class: "ghost", onclick: () => act({ type: "requestReview", taskId: t.id }) }, svg("eye"), "Ask a reviewer"));
-    }
-    side.push(h("button", { class: "ghost", onclick: () => act({ type: "moveTask", taskId: t.id, status: "todo" }) }, svg("rotate"), "Run again"));
-  }
-  if (t.status === "done") side.push(h("button", { class: "ghost", onclick: () => act({ type: "moveTask", taskId: t.id, status: "review" }) }, svg("undo"), "Reopen"));
-  if (t.status === "todo" && t.runs.length === 0) side.push(h("p", { class: "hint" }, "Waiting for a free agent."));
-  if (side.length) side.unshift(h("div", { class: "mini-label" }, "Actions"));
-  side.push(h("div", { class: "mini-label" }, "Move"));
-  for (const c of COLUMNS) {
-    if (c.id === t.status || c.id === "in_progress") continue;
-    side.push(h("button", { class: "ghost", onclick: () => (c.id === "done" && t.status === "review" ? act({ type: "approve", taskId: t.id }) : act({ type: "moveTask", taskId: t.id, status: c.id })) }, svg("arrow"), c.title));
-  }
-  side.push(
-    h(
-      "button",
-      {
-        class: "danger",
-        style: "margin-top:12px",
-        onclick: async () => {
-          if (!confirm(`Delete "${t.title}"? Its folder stays on disk.`)) return;
-          const ok = await act({ type: "deleteTask", taskId: t.id });
-          if (ok !== undefined) closeDrawer();
-        },
-      },
-      svg("trash"),
-      "Delete",
-    ),
-  );
-
   let sendBack = null;
-  if (t.status === "review" && t.sessionId) {
-    const notes = /** @type {HTMLTextAreaElement} */ (h("textarea", { rows: "3", placeholder: "What should change? The agent continues where it left off." }));
+  if (t.status === "review" && t.sessionId && !t.agentId) {
+    const notes = /** @type {HTMLTextAreaElement} */ (h("textarea", { rows: "3", placeholder: "What should change? The agent continues where it left off.", "aria-label": "What should change" }));
     sendBack = h(
       "section",
       { class: "section sendback" },
@@ -800,12 +808,14 @@ function renderDrawer() {
         h(
           "button",
           {
-            class: "primary",
+            type: "button",
+            class: "btn secondary",
             onclick: async () => {
               if (!notes.value.trim()) return toast("Write what should change first.", true);
               await act({ type: "sendBack", taskId: t.id, notes: notes.value });
             },
           },
+          svg("undo"),
           "Send back to the agent",
         ),
       ),
@@ -818,7 +828,13 @@ function renderDrawer() {
       : null;
 
   const linkCard = (/** @type {any} */ c) =>
-    h("li", { class: "linked", onclick: () => openDrawer(c.id) }, h("span", { class: `dot-s col-${c.status}` }), h("span", {}, c.title), h("span", { class: "hint" }, COLUMNS.find((x) => x.id === c.status)?.title ?? ""));
+    h(
+      "li",
+      { class: "linked", tabindex: "0", role: "button", onclick: () => openDrawer(c.id), onkeydown: (/** @type {KeyboardEvent} */ e) => e.key === "Enter" && openDrawer(c.id) },
+      svg(`s_${c.status}`, `dot-s s-${c.status}`),
+      h("span", {}, c.title),
+      h("span", { class: "hint" }, statusOf(c).text),
+    );
   const kids = childrenOf(t);
   const blockers = blockersOf(t).filter((/** @type {any} */ b) => b.parentId !== t.id);
   const parent = taskById(t.parentId);
@@ -829,84 +845,114 @@ function renderDrawer() {
       ? h("section", { class: "section" }, h("h3", {}, "Subtasks", h("span", { class: "right" }, `${kids.filter((/** @type {any} */ k) => k.status === "done").length} of ${kids.length} done`)), h("ul", { class: "linked-list" }, kids.map(linkCard)))
       : null,
     blockers.length ? h("section", { class: "section" }, h("h3", {}, "Waiting on"), h("ul", { class: "linked-list" }, blockers.map(linkCard))) : null,
-    t.prUrl
-      ? h(
-          "section",
-          { class: "section" },
-          h("h3", {}, "Pull request", t.pr ? h("span", { class: `label ${prLabel(t)[0]} right` }, prLabel(t)[1]) : null),
-          h("a", { href: t.prUrl, target: "_blank", rel: "noopener noreferrer", class: "pr-link" }, t.prUrl),
-          t.pr?.failing?.length ? h("p", { class: "hint" }, `Failing: ${t.pr.failing.join(", ")}`) : null,
-          t.pr?.mergeError ? h("p", { class: "hint" }, `Couldn't merge: ${t.pr.mergeError}`) : null,
-        )
-      : null,
     t.review
       ? h(
           "section",
           { class: "section" },
-          h("h3", {}, t.review.verdict === "approved" ? `${reviewerName} approved` : `${reviewerName} requested changes`, h("span", { class: "right" }, ago(t.review.at))),
+          h("h3", {}, t.review.verdict === "approved" ? `${reviewerName} approved` : `${reviewerName} asked for changes`, h("span", { class: "right" }, ago(t.review.at))),
           h("div", { class: `summary${t.review.verdict === "changes" ? " err" : ""}` }, t.review.notes),
         )
       : null,
   ].filter(Boolean);
 
   const logBox = h("div", { class: "log", id: "log" });
-  const labels = labelsFor(t);
   const who = agent ?? lastAgent;
+  const prop = (/** @type {string} */ name, /** @type {any} */ value) => [h("dt", {}, name), h("dd", {}, value)];
+  const moveTo = COLUMNS.filter((c) => c.id !== t.status && c.id !== "in_progress").map((c) =>
+    h(
+      "button",
+      { type: "button", class: "btn quiet", onclick: () => (c.id === "done" && t.status === "review" ? act({ type: "approve", taskId: t.id }) : act({ type: "moveTask", taskId: t.id, status: c.id })) },
+      svg(`s_${c.id}`, `ico s-${c.id}`),
+      c.title,
+    ),
+  );
 
   drawer.replaceChildren(
     h(
       "div",
-      { class: "card-back", role: "dialog", "aria-modal": "true", "aria-label": t.title, onclick: (/** @type {Event} */ e) => e.stopPropagation() },
-      h("div", { class: "back-cover", style: `background:${COVER[/** @type {keyof typeof COVER} */ (t.status)]}` }),
-      h("button", { class: "icon-btn close", title: "Close (Esc)", "aria-label": "Close", onclick: closeDrawer }, svg("x")),
-      h("div", { class: "back-head" }, title, h("div", { class: "in-list" }, "in list ", h("b", {}, col?.title ?? t.status))),
+      { class: "card-back", "data-id": t.id, role: "dialog", "aria-modal": "true", "aria-label": t.title, onclick: (/** @type {Event} */ e) => e.stopPropagation() },
+      h(
+        "div",
+        { class: "back-head" },
+        h(
+          "div",
+          { class: "back-top" },
+          h("span", { class: `pill tone-${st.tone}` }, st.spin ? h("span", { class: "spinner", "aria-hidden": "true" }) : svg(st.icon ?? "dot", "ico sm"), st.text),
+          h("span", { class: "in-list" }, "in ", h("b", {}, col?.title ?? t.status)),
+          h("button", { class: "icon-btn close", title: "Close (Esc)", "aria-label": "Close", onclick: closeDrawer }, svg("x")),
+        ),
+        title,
+        desc,
+      ),
+      h(
+        "div",
+        { class: `next tone-${st.tone}${st.you ? " you" : ""}` },
+        h("p", {}, step.text),
+        step.actions.length ? h("div", { class: "next-actions" }, step.actions) : null,
+      ),
       h(
         "div",
         { class: "back-body" },
         h(
           "div",
           { class: "back-main" },
-          h(
-            "div",
-            { class: "row", style: "gap:24px;align-items:flex-start" },
-            who
-              ? h("div", {}, h("div", { class: "mini-label" }, agent ? "Working on it" : "Last agent"), h("div", { class: "row" }, h("span", { class: "mini-avatar", style: `background:${colorFor(who.id)}` }, initials(who.name)), who.name))
-              : null,
-            labels.length ? h("div", {}, h("div", { class: "mini-label" }, "Labels"), h("div", { class: "labels" }, labels.map(([c, text]) => h("span", { class: `label ${c}` }, text)))) : null,
-          ),
-          h("section", { class: "section" }, h("h3", {}, "Description"), desc),
+          summary ?? "",
           h(
             "section",
             { class: "section" },
             h("h3", {}, "Terminal", agent ? h("span", { class: "live-dot" }, "Live") : null, h("span", { class: "right" }, `${t.logCount} lines`)),
             terminal(t, agent, logBox),
           ),
-          summary ?? "",
-          ...teamwork,
           sendBack ?? "",
+          ...teamwork,
+        ),
+        h(
+          "aside",
+          { class: "back-side", "aria-label": "Card details" },
           h(
-            "section",
-            { class: "section" },
-            h("h3", {}, "Details"),
-            h(
-              "dl",
-              { class: "meta" },
-              h("dt", {}, "Folder"),
-              h("dd", {}, h("code", {}, t.workspace)),
-              ...(t.branch ? [h("dt", {}, "Branch"), h("dd", {}, h("code", {}, t.branch), t.base ? ` from ${t.base}` : "")] : []),
-              h("dt", {}, "Runs"),
-              h("dd", {}, t.runs.length ? `${t.runs.length} · last ${run?.outcome ?? "running"}${run?.costUsd ? ` · $${run.costUsd.toFixed(2)}` : ""}` : "Not started"),
-              h("dt", {}, "Created"),
-              h("dd", {}, new Date(t.createdAt).toLocaleString()),
-            ),
+            "dl",
+            { class: "meta" },
+            ...prop("Agent", who ? h("span", { class: "who-row" }, h("span", { class: "mini-avatar", style: `background:${colorFor(who.id)}` }, initials(who.name)), who.name) : h("span", { class: "hint" }, "Not started")),
+            ...(t.prUrl
+              ? prop(
+                  "Pull request",
+                  h(
+                    "span",
+                    { class: "pr-prop" },
+                    h("a", { href: t.prUrl, target: "_blank", rel: "noopener noreferrer", class: "pr-link" }, prBadge(t)),
+                    t.pr?.failing?.length ? h("span", { class: "hint" }, `Failing: ${t.pr.failing.join(", ")}`) : null,
+                    t.pr?.mergeError ? h("span", { class: "hint" }, `Couldn't merge: ${t.pr.mergeError}`) : null,
+                  ),
+                )
+              : []),
+            ...(t.branch ? prop("Branch", h("span", {}, h("code", {}, t.branch), t.base ? h("span", { class: "hint" }, ` from ${t.base}`) : null)) : []),
+            ...prop("Folder", h("code", { title: t.workspace }, t.workspace)),
+            ...prop("Runs", t.runs.length ? `${t.runs.length}${run?.outcome ? ` · last ${run.outcome}` : " · running"}${run?.costUsd ? ` · $${run.costUsd.toFixed(2)}` : ""}` : "None yet"),
+            ...prop("Created", ago(t.createdAt)),
+          ),
+          moveTo.length ? h("div", { class: "move" }, h("div", { class: "mini-label" }, "Move to"), moveTo) : null,
+          h(
+            "button",
+            {
+              type: "button",
+              class: "btn danger",
+              onclick: async () => {
+                if (!confirm(`Delete "${t.title}"? Its folder stays on disk.`)) return;
+                const ok = await act({ type: "deleteTask", taskId: t.id });
+                if (ok !== undefined) closeDrawer();
+              },
+            },
+            svg("trash"),
+            "Delete card",
           ),
         ),
-        h("div", { class: "back-side" }, side),
       ),
     ),
   );
   for (const e of logs.get(t.id) ?? []) appendLogTo(logBox, e);
   logBox.scrollTop = logBox.scrollHeight;
+  const back = /** @type {HTMLElement} */ (drawer.querySelector(".card-back"));
+  if (keepScroll) back.scrollTop = keepScroll;
 }
 
 /** The card's terminal: the agent's session as it happens, and a prompt to talk to it. */
