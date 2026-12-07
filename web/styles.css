@@ -82,6 +82,9 @@ kbd { font: 11px ui-monospace, monospace; padding: 1px 5px; border-radius: 4px; 
 .sub { margin: 2px 0 0; color: rgb(255 255 255 / 80%); font-size: 12.5px; }
 .top-actions { display: flex; gap: 8px; align-items: center; }
 .search { background: rgb(255 255 255 / 20%); border: 1px solid rgb(255 255 255 / 30%); border-radius: 6px; padding: 6px 10px; width: 220px; outline: none; color: #fff; }
+.top-icon { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 6px; border: 1px solid rgb(255 255 255 / 30%); background: rgb(255 255 255 / 20%); color: #fff; cursor: pointer; opacity: .7; }
+.top-icon:hover { background: rgb(255 255 255 / 30%); opacity: 1; }
+.top-icon[aria-pressed="true"] { opacity: 1; background: rgb(255 255 255 / 35%); }
 .search::placeholder { color: rgb(255 255 255 / 75%); }
 .search:focus { background: #fff; color: var(--text); border-color: var(--focus); }
 
