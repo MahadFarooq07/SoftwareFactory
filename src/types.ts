@@ -50,7 +50,7 @@ export interface Agent {
   name: string;
   /** A Claude Code model alias or id, e.g. "opus" or "sonnet". Empty uses your CLI default. */
   model: string;
-  /** Short role prompt appended to every task this agent runs. */
+  /** The agent's persona: who it is and how it works. Added to every task it runs. */
   role: string;
   /** Paused agents pick up no new work. */
   paused: boolean;
@@ -74,6 +74,7 @@ export interface BoardState {
 export interface AgentView extends Agent {
   busy: boolean;
   taskId?: string;
+  skills: Array<{ name: string; description: string }>;
 }
 
 export interface Snapshot {

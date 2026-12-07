@@ -1,5 +1,6 @@
 import type { AgentRunner, RunEvent, RunResult } from "./runner.ts";
 import { feedbackPrompt, taskPrompt } from "./prompts.ts";
+import type { SkillLibrary } from "./skills.ts";
 import type { Store } from "./store.ts";
 import type { Agent, AgentView, Snapshot, Task, TaskStatus } from "./types.ts";
 
@@ -20,6 +21,8 @@ export class Factory {
   constructor(
     readonly store: Store,
     private readonly runner: AgentRunner,
+    /** Per-agent skills. Optional so tests can leave it out. */
+    readonly skills?: SkillLibrary,
   ) {}
 
   start(): void {
@@ -48,6 +51,7 @@ export class Factory {
       ...a,
       busy: busy.has(a.id),
       taskId: busy.get(a.id),
+      skills: this.skills?.list(a.id) ?? [],
     }));
     return { tasks: this.store.tasks(), agents, settings: this.store.settings };
   }
@@ -98,6 +102,7 @@ export class Factory {
         cwd: task.workspace,
         sessionId: resuming ? task.sessionId : undefined,
         model: agent.model || undefined,
+        pluginDir: this.skills?.pluginDirIfAny(agent.id),
         permissionMode: this.store.settings.permissionMode,
         signal: controller.signal,
         onEvent,
@@ -148,6 +153,20 @@ export class Factory {
   }
 
   // ---- actions the UI can take ----
+
+  addSkill(agentId: string, fileName: string, content: string) {
+    if (!this.skills) throw new Error("Skills are not available");
+    this.store.getAgent(agentId);
+    const info = this.skills.add(agentId, fileName, content);
+    this.store.emit("change");
+    return info;
+  }
+
+  removeSkill(agentId: string, name: string): void {
+    if (!this.skills) throw new Error("Skills are not available");
+    this.skills.remove(agentId, name);
+    this.store.emit("change");
+  }
 
   createTask(input: { title: string; description?: string; workspace?: string }): Task {
     const task = this.store.createTask(input);
@@ -225,6 +244,7 @@ export class Factory {
     const run = this.active.get(id);
     if (run) await this.moveTask(run.taskId, "todo");
     this.store.removeAgent(id);
+    this.skills?.removeAgent(id);
     this.tick();
   }
 }

@@ -11,6 +11,7 @@ import { Factory } from "./factory.ts";
 import type { ClaudeStatus } from "./protocol.ts";
 import { ClaudeCliRunner, type AgentRunner } from "./runner.ts";
 import { startServer } from "./server.ts";
+import { SkillLibrary } from "./skills.ts";
 import { Store } from "./store.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -108,7 +109,7 @@ async function main(): Promise<void> {
     claude = detectClaude(process.env.SOFTWAREFACTORY_CLAUDE_BIN ?? "claude");
   }
 
-  const factory = new Factory(store, runner);
+  const factory = new Factory(store, runner, new SkillLibrary(path.join(home, "agents")));
   const token = loadToken(home);
   const running = await startServer({
     factory,

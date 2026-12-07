@@ -9,7 +9,7 @@ Work only inside the current folder, which belongs to this task.
 - Finish with a short summary for the person reviewing: what you built, how to run it, how you tested it, and any assumptions.`;
 
 export function taskPrompt(task: Task, agent: Agent): string {
-  const role = agent.role ? `\n\nYour role: ${agent.role}` : "";
+  const role = agent.role ? `\n\n# Your persona\n${agent.role}` : "";
   const desc = task.description ? `\n\n${task.description}` : "";
   return `${HOUSE_RULES}${role}\n\n# Task: ${task.title}${desc}`;
 }

@@ -159,6 +159,13 @@ export function startServer(opts: ServerOptions): Promise<RunningServer> {
         return factory.updateAgent(msg.agentId, msg);
       case "removeAgent":
         return factory.removeAgent(msg.agentId);
+      case "addSkill":
+        return factory.addSkill(msg.agentId, msg.fileName, msg.content);
+      case "removeSkill":
+        return factory.removeSkill(msg.agentId, msg.name);
+      case "getSkill":
+        if (!factory.skills) throw new Error("Skills are not available");
+        return factory.skills.read(msg.agentId, msg.name);
       case "updateSettings": {
         const patch: Parameters<typeof factory.store.updateSettings>[0] = {};
         if (msg.workspaceRoot?.trim()) patch.workspaceRoot = path.resolve(msg.workspaceRoot.trim());
