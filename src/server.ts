@@ -1,0 +1,212 @@
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+import { timingSafeEqual } from "node:crypto";
+import { WebSocketServer, WebSocket } from "ws";
+import type { Factory } from "./factory.ts";
+import { parseClientMessage, toCard, type ClaudeStatus, type ClientEnvelope, type ServerMessage } from "./protocol.ts";
+import type { LogEntry } from "./types.ts";
+
+export interface ServerOptions {
+  factory: Factory;
+  /** Secret the browser must present to connect. */
+  token: string;
+  /** Folder with index.html and the board's assets. */
+  webRoot: string;
+  host?: string;
+  port?: number;
+  version: string;
+  claude: ClaudeStatus;
+  /** Extra origins allowed to connect (for a hosted board). The server's own origin is always allowed. */
+  allowedOrigins?: string[];
+}
+
+export interface RunningServer {
+  url: string;
+  port: number;
+  server: Server;
+  close(): Promise<void>;
+}
+
+const MIME: Record<string, string> = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".ico": "image/x-icon",
+  ".json": "application/json",
+};
+
+/** The id of a message we could not parse, so the error still reaches the right caller. */
+function requestId(raw: string): string {
+  try {
+    const id = (JSON.parse(raw) as { id?: unknown }).id;
+    return typeof id === "string" ? id.slice(0, 100) : "";
+  } catch {
+    return "";
+  }
+}
+
+function tokenMatches(given: string | null, expected: string): boolean {
+  if (!given) return false;
+  const a = Buffer.from(given);
+  const b = Buffer.from(expected);
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
+/**
+ * Serves the board and a WebSocket at /ws on 127.0.0.1.
+ * Agents can run code on this machine, so every socket must come from an allowed origin and carry the token.
+ */
+export function startServer(opts: ServerOptions): Promise<RunningServer> {
+  const { factory } = opts;
+  const host = opts.host ?? "127.0.0.1";
+  const webRoot = path.resolve(opts.webRoot);
+
+  const serveStatic = async (req: IncomingMessage, res: ServerResponse) => {
+    const url = new URL(req.url ?? "/", "http://localhost");
+    if (url.pathname === "/api/health") {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify({ ok: true, version: opts.version }));
+      return;
+    }
+    const rel = url.pathname === "/" ? "index.html" : decodeURIComponent(url.pathname).replace(/^\/+/, "");
+    const file = path.resolve(webRoot, rel);
+    if (!file.startsWith(webRoot + path.sep) || req.method !== "GET") {
+      res.writeHead(404).end("Not found");
+      return;
+    }
+    try {
+      const body = await readFile(file);
+      res.writeHead(200, {
+        "content-type": MIME[path.extname(file)] ?? "application/octet-stream",
+        "cache-control": "no-cache",
+        "x-content-type-options": "nosniff",
+        "referrer-policy": "no-referrer",
+      });
+      res.end(body);
+    } catch {
+      res.writeHead(404).end("Not found");
+    }
+  };
+
+  const server = createServer((req, res) => {
+    serveStatic(req, res).catch(() => res.writeHead(500).end("Server error"));
+  });
+  const wss = new WebSocketServer({ noServer: true, maxPayload: 1_000_000 });
+
+  server.on("upgrade", (req, socket, head) => {
+    const url = new URL(req.url ?? "/", "http://localhost");
+    const origin = req.headers.origin;
+    const port = (server.address() as { port: number } | null)?.port;
+    const own = [`http://${host}:${port}`, `http://localhost:${port}`, `http://127.0.0.1:${port}`];
+    const originOk = !origin || own.includes(origin) || (opts.allowedOrigins ?? []).includes(origin);
+    if (url.pathname !== "/ws" || !originOk || !tokenMatches(url.searchParams.get("token"), opts.token)) {
+      socket.write("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n");
+      socket.destroy();
+      return;
+    }
+    wss.handleUpgrade(req, socket, head, (ws) => wss.emit("connection", ws, req));
+  });
+
+  const send = (ws: WebSocket, msg: ServerMessage) => {
+    if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg));
+  };
+  const broadcast = (msg: ServerMessage) => {
+    const data = JSON.stringify(msg);
+    for (const ws of wss.clients) if (ws.readyState === WebSocket.OPEN) ws.send(data);
+  };
+  const snapshotMessage = (): ServerMessage => {
+    const s = factory.snapshot();
+    return { type: "snapshot", tasks: s.tasks.map(toCard), agents: s.agents, settings: s.settings };
+  };
+
+  // Coalesce bursts of changes into one snapshot.
+  let pending: NodeJS.Timeout | undefined;
+  const onChange = () => {
+    if (pending) return;
+    pending = setTimeout(() => {
+      pending = undefined;
+      broadcast(snapshotMessage());
+    }, 30);
+  };
+  const onLog = (e: { taskId: string; entry: LogEntry }) => broadcast({ type: "log", taskId: e.taskId, entry: e.entry });
+  factory.store.on("change", onChange);
+  factory.store.on("log", onLog);
+
+  const handle = async (msg: ClientEnvelope): Promise<unknown> => {
+    switch (msg.type) {
+      case "createTask":
+        return toCard(factory.createTask(msg));
+      case "updateTask":
+        return toCard(factory.updateTask(msg.taskId, msg));
+      case "moveTask":
+        return toCard(await factory.moveTask(msg.taskId, msg.status));
+      case "approve":
+        return toCard(factory.approve(msg.taskId));
+      case "sendBack":
+        return toCard(factory.sendBack(msg.taskId, msg.notes));
+      case "cancel":
+        return factory.cancel(msg.taskId);
+      case "deleteTask":
+        return factory.deleteTask(msg.taskId);
+      case "getLog":
+        return factory.store.getTask(msg.taskId).log;
+      case "addAgent":
+        return factory.addAgent(msg);
+      case "updateAgent":
+        return factory.updateAgent(msg.agentId, msg);
+      case "removeAgent":
+        return factory.removeAgent(msg.agentId);
+      case "updateSettings": {
+        const patch: Parameters<typeof factory.store.updateSettings>[0] = {};
+        if (msg.workspaceRoot?.trim()) patch.workspaceRoot = path.resolve(msg.workspaceRoot.trim());
+        if (msg.permissionMode) patch.permissionMode = msg.permissionMode;
+        return factory.store.updateSettings(patch);
+      }
+    }
+  };
+
+  wss.on("connection", (ws) => {
+    send(ws, { type: "hello", version: opts.version, claude: opts.claude });
+    send(ws, snapshotMessage());
+    ws.on("message", async (data) => {
+      let msg: ClientEnvelope;
+      try {
+        msg = parseClientMessage(data.toString());
+      } catch (err) {
+        send(ws, { type: "ack", id: requestId(data.toString()), ok: false, error: (err as Error).message });
+        return;
+      }
+      try {
+        const result = await handle(msg);
+        if (msg.type === "getLog") send(ws, { type: "taskLog", taskId: msg.taskId, log: result as LogEntry[] });
+        send(ws, { type: "ack", id: msg.id, ok: true, result });
+      } catch (err) {
+        send(ws, { type: "ack", id: msg.id, ok: false, error: (err as Error).message });
+      }
+    });
+  });
+
+  return new Promise((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(opts.port ?? 4141, host, () => {
+      const port = (server.address() as { port: number }).port;
+      resolve({
+        url: `http://${host === "0.0.0.0" ? "127.0.0.1" : host}:${port}`,
+        port,
+        server,
+        close: () =>
+          new Promise<void>((done) => {
+            factory.store.off("change", onChange);
+            factory.store.off("log", onLog);
+            if (pending) clearTimeout(pending);
+            for (const ws of wss.clients) ws.terminate();
+            wss.close();
+            server.close(() => done());
+          }),
+      });
+    });
+  });
+}

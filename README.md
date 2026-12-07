@@ -4,7 +4,18 @@ A kanban board where AI agents pick up your tasks and build them, running on you
 
 Add a card to **To do**. A free agent from the sidebar picks it up, moves it to **In progress**, and works on it with Claude Code in the task's own folder. When it finishes, the card lands in **Review** with a summary. Approve it to **Done**, or send it back with notes and the same agent continues the same Claude Code session.
 
-> Status: early. This is the core (board model, agent scheduler, Claude Code runner). The local server, WebSocket live updates and the web board land in the next PRs.
+> Status: early. The core and the local server are in; the web board lands next.
+
+## Run it
+
+```bash
+npx github:MahadFarooq07/SoftwareFactory          # agents use your Claude Code login
+npx github:MahadFarooq07/SoftwareFactory --demo   # pretend agents, to try the board without Claude Code
+```
+
+It starts a local server on http://127.0.0.1:4141, prints a link with an access token, and opens the board in your browser. Press Ctrl+C to stop; running tasks go back to To do and pick up again next time. `--help` lists the options (port, data folder, `--use-api-key`, and more).
+
+The board talks to the server over a WebSocket at `/ws`. Because agents can run commands on your machine, the server only listens on 127.0.0.1, and every socket must come from the board's own origin (or one you allow with `--allow-origin`) and carry the token.
 
 ## How it works
 
