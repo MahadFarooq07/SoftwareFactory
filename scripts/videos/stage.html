@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #0b0d0f; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; overflow: hidden; }
+  .stage { display: grid; grid-template-columns: 560px 1fr; height: 100vh; gap: 0; }
+  .stage.full { grid-template-columns: 0 1fr; }
+  .term { display: flex; flex-direction: column; background: #161a1d; border-right: 1px solid #2c333a; min-width: 0; transition: all .4s; }
+  .bar { display: flex; align-items: center; gap: 7px; padding: 10px 12px; background: #22272b; color: #9fadbc; font: 13px ui-monospace, Menlo, Consolas, monospace; }
+  .bar i { width: 11px; height: 11px; border-radius: 50%; background: #f87168; } .bar i:nth-child(2) { background: #f5cd47; } .bar i:nth-child(3) { background: #4bce97; margin-right: 8px; }
+  pre { flex: 1; margin: 0; padding: 14px 16px; color: #dee4ea; font: 13.5px/1.5 ui-monospace, Menlo, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; }
+  .ps1 { color: #4bce97; } .cmd { color: #fff; } .cursor { display: inline-block; width: 8px; height: 16px; background: #dee4ea; vertical-align: -3px; animation: b 1s steps(1) infinite; } @keyframes b { 50% { opacity: 0; } }
+  .c1 { font-weight: 700; } .c2 { color: #8c9bab; } .c31 { color: #fd9891; } .c32 { color: #7ee2b8; } .c33 { color: #fec57b; } .c35 { color: #b8acf6; } .c36 { color: #85b8ff; }
+  iframe { width: 100%; height: 100%; border: 0; background: #1d2125; }
+  .caption { position: fixed; left: 50%; bottom: 26px; transform: translateX(-50%); max-width: 82%; padding: 14px 24px; border-radius: 14px; background: rgb(9 30 66 / 92%); color: #fff; font-size: 24px; font-weight: 650; letter-spacing: -.2px; box-shadow: 0 10px 30px rgb(0 0 0 / 45%); text-align: center; opacity: 0; transition: opacity .35s; z-index: 10; }
+  .caption.on { opacity: 1; }
+  .caption small { display: block; margin-top: 4px; font-size: 16px; font-weight: 500; color: #c7d1db; }
+  .title { position: fixed; inset: 0; display: grid; place-items: center; background: linear-gradient(135deg, #0c66e4 0%, #6e5dc6 55%, #c25ea3 100%); color: #fff; z-index: 20; transition: opacity .5s; text-align: center; }
+  .title h1 { font-size: 54px; margin: 0 0 12px; letter-spacing: -1px; } .title p { font-size: 24px; margin: 0; opacity: .9; }
+  .title.off { opacity: 0; pointer-events: none; }
+</style>
+</head>
+<body>
+  <div class="stage" id="stage">
+    <div class="term"><div class="bar"><i></i><i></i><i></i><span id="tname">Terminal</span></div><pre><div id="out"></div></pre></div>
+    <iframe id="board" title="board"></iframe>
+  </div>
+  <div class="caption" id="cap"></div>
+  <div class="title" id="title"><div><h1 id="t1"></h1><p id="t2"></p></div></div>
+<script>
+  const out = document.getElementById("out");
+  const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;");
+  let open = [];
+  function ansi(s) {
+    return esc(s).replace(/\x1b\[(\d+)m/g, (_, n) => {
+      if (n === "0") { const c = "</span>".repeat(open.length); open = []; return c; }
+      open.push(n); return `<span class="c${n}">`;
+    });
+  }
+  let line = "";
+  window.term = {
+    name(n) { document.getElementById("tname").textContent = n; },
+    write(s) { out.querySelector(".cursor")?.remove(); out.insertAdjacentHTML("beforeend", ansi(s)); },
+    prompt() { out.querySelector(".cursor")?.remove(); out.insertAdjacentHTML("beforeend", `<span class="ps1">~ $</span> <span class="cursor"></span>`); },
+    async type(cmd) {
+      this.prompt();
+      for (const ch of cmd) { out.querySelector(".cursor").insertAdjacentText("beforebegin", ch); await new Promise((r) => setTimeout(r, 38)); }
+      out.querySelector(".cursor")?.remove(); out.insertAdjacentHTML("beforeend", "\n");
+    },
+    clear() { out.innerHTML = ""; },
+  };
+  window.caption = (text, sub) => {
+    const c = document.getElementById("cap");
+    if (!text) return c.classList.remove("on");
+    c.innerHTML = esc(text) + (sub ? `<small>${esc(sub)}</small>` : "");
+    c.classList.add("on");
+  };
+  window.title = (a, b) => {
+    const t = document.getElementById("title");
+    if (!a) return t.classList.add("off");
+    document.getElementById("t1").textContent = a; document.getElementById("t2").textContent = b || ""; t.classList.remove("off");
+  };
+  window.layout = (full) => document.getElementById("stage").classList.toggle("full", full);
+</script>
+</body>
+</html>
