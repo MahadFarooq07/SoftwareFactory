@@ -132,4 +132,6 @@ export interface Snapshot {
   tasks: Task[];
   agents: AgentView[];
   settings: Settings;
+  /** A problem the person must fix before agents can work, such as Claude Code not being signed in. */
+  notice?: string;
 }

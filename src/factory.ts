@@ -32,12 +32,16 @@ export interface FactoryOptions {
  * To do -> In progress -> Review (a reviewer agent checks it) -> Done, or back to To do with notes.
  * Agents can split cards into subtasks and wire them in order through the board tools.
  */
+/** How Claude Code reports that it has no working login. */
+export const AUTH_ERROR = /(not|n't) (signed|logged) in|authenticat|invalid api key|please run \/login|log ?in (again|required)|OAuth token/i;
+
 export class Factory {
   private readonly active = new Map<string, ActiveRun>(); // by agent id
   private running = false;
   private boardUrl: string | undefined;
   /** Git commands on one repository run one at a time; parallel `worktree add`s fight over locks. */
   private gitQueue: Promise<unknown> = Promise.resolve();
+  private notice: string | undefined;
 
   constructor(
     readonly store: Store,
@@ -84,7 +88,7 @@ export class Factory {
         skills: this.skills?.list(a.id) ?? [],
       };
     });
-    return { tasks: this.store.tasks(), agents, settings: this.store.settings };
+    return { tasks: this.store.tasks(), agents, settings: this.store.settings, ...(this.notice ? { notice: this.notice } : {}) };
   }
 
   // ---------------------------------------------------------------- scheduling
@@ -227,6 +231,7 @@ export class Factory {
       .catch((err: unknown): RunResult => ({ ok: false, summary: `Agent crashed: ${(err as Error).message}` }))
       .then((result) => {
         this.active.delete(agent.id);
+        this.noteHealth(result);
         if (mcpConfig) rmSync(mcpConfig, { force: true });
         if (!this.findTask(task.id)) return; // deleted while running
         if (kind === "review") this.finishReview(agent, task.id, run, result);
@@ -235,6 +240,18 @@ export class Factory {
       .finally(() => this.tick());
 
     this.active.set(agent.id, run);
+  }
+
+  /** Spot runs that failed because Claude Code can't work at all, and say so on the board until a run works. */
+  private noteHealth(result: RunResult): void {
+    const before = this.notice;
+    if (result.ok) this.notice = undefined;
+    else if (!result.cancelled && AUTH_ERROR.test(result.summary)) {
+      this.notice = "Claude Code isn't signed in. Open a terminal, run claude, sign in, then press Run again on the card.";
+    } else if (!result.cancelled && /not found|ENOENT/i.test(result.summary) && /claude/i.test(result.summary)) {
+      this.notice = "Claude Code isn't installed. Run: npm install -g @anthropic-ai/claude-code, then run claude once to sign in.";
+    }
+    if (this.notice !== before) this.store.emit("change");
   }
 
   private withGit<T>(fn: () => Promise<T>): Promise<T> {

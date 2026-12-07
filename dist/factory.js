@@ -1,0 +1,594 @@
+import { randomBytes } from "node:crypto";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { currentBranch, ensureWorktree, removeWorktree } from "./git.js";
+import { feedbackPrompt, reviewPrompt, taskPrompt } from "./prompts.js";
+import { CAPABILITY_TOOLS, COLUMN_TITLES } from "./types.js";
+/** After this many automatic reviews of one card, a person decides. Stops endless ping-pong. */
+export const MAX_AUTO_REVIEWS = 3;
+/**
+ * The team lead. Hands work to free agents and moves cards across the board:
+ * To do -> In progress -> Review (a reviewer agent checks it) -> Done, or back to To do with notes.
+ * Agents can split cards into subtasks and wire them in order through the board tools.
+ */
+/** How Claude Code reports that it has no working login. */
+export const AUTH_ERROR = /(not|n't) (signed|logged) in|authenticat|invalid api key|please run \/login|log ?in (again|required)|OAuth token/i;
+export class Factory {
+    store;
+    runner;
+    skills;
+    opts;
+    active = new Map(); // by agent id
+    running = false;
+    boardUrl;
+    /** Git commands on one repository run one at a time; parallel `worktree add`s fight over locks. */
+    gitQueue = Promise.resolve();
+    notice;
+    constructor(store, runner, 
+    /** Per-agent skills. Optional so tests can leave it out. */
+    skills, opts = {}) {
+        this.store = store;
+        this.runner = runner;
+        this.skills = skills;
+        this.opts = opts;
+    }
+    /** Where the board API listens, so agents' board tools can reach it. Set by the server. */
+    setBoardUrl(url) {
+        this.boardUrl = url;
+    }
+    start() {
+        this.running = true;
+        this.tick();
+    }
+    /** Stop picking up work and cancel runs in progress. */
+    async stop() {
+        this.running = false;
+        const runs = [...this.active.values()];
+        for (const r of runs)
+            r.controller.abort();
+        await Promise.all(runs.map((r) => r.done));
+    }
+    /** Resolves when no agent is working. For tests and shutdown. */
+    async idle() {
+        while (this.active.size > 0) {
+            await Promise.all([...this.active.values()].map((r) => r.done));
+            await new Promise((r) => setTimeout(r, 0));
+        }
+    }
+    snapshot() {
+        const agents = this.store.agents().map((a) => {
+            const run = this.active.get(a.id);
+            return {
+                ...a,
+                busy: Boolean(run),
+                taskId: run?.taskId,
+                doing: run?.kind,
+                skills: this.skills?.list(a.id) ?? [],
+            };
+        });
+        return { tasks: this.store.tasks(), agents, settings: this.store.settings, ...(this.notice ? { notice: this.notice } : {}) };
+    }
+    // ---------------------------------------------------------------- scheduling
+    runFor(taskId) {
+        return [...this.active.values()].find((r) => r.taskId === taskId);
+    }
+    workspaceBusy(workspace) {
+        return [...this.active.values()].some((r) => this.findTask(r.taskId)?.workspace === workspace);
+    }
+    findTask(id) {
+        return this.store.tasks().find((t) => t.id === id);
+    }
+    /** Cards it waits for that are not Done yet. Missing cards don't block. */
+    blockers(t) {
+        return t.dependsOn.map((id) => this.findTask(id)).filter((d) => Boolean(d) && d.status !== "done");
+    }
+    hasReviewer() {
+        return this.store.agents().some((a) => a.duties.includes("review") && !a.paused);
+    }
+    nextFor(agent, duty) {
+        const byAge = (a, b) => a.createdAt.localeCompare(b.createdAt);
+        const candidates = this.store.tasks().filter((t) => !this.runFor(t.id) && !this.workspaceBusy(t.workspace));
+        if (duty === "review") {
+            // Don't review your own work when someone else could.
+            const reviewable = candidates.filter((t) => t.status === "review" && t.needsReview).sort(byAge);
+            const others = reviewable.filter((t) => t.runs.filter((r) => r.kind !== "review").at(-1)?.agentId !== agent.id);
+            return others[0] ?? (this.reviewersOtherThan(agent) ? undefined : reviewable[0]);
+        }
+        return candidates.filter((t) => t.status === "todo" && this.blockers(t).length === 0).sort(byAge)[0];
+    }
+    reviewersOtherThan(agent) {
+        return this.store.agents().some((a) => a.id !== agent.id && a.duties.includes("review") && !a.paused);
+    }
+    /** Give every free agent the next card it can work on. Reviews come first: they unblock the flow. */
+    tick() {
+        if (!this.running)
+            return;
+        let assigned = true;
+        while (assigned) {
+            assigned = false;
+            for (const agent of this.store.agents()) {
+                if (agent.paused || this.active.has(agent.id))
+                    continue;
+                for (const duty of ["review", "build"]) {
+                    if (!agent.duties.includes(duty))
+                        continue;
+                    const task = this.nextFor(agent, duty);
+                    if (!task)
+                        continue;
+                    this.startRun(agent, task, duty);
+                    assigned = true;
+                    break;
+                }
+            }
+        }
+    }
+    mcpConfigFor(token) {
+        if (!this.opts.mcpServer || !this.boardUrl)
+            return undefined;
+        const dir = path.join(tmpdir(), "softwarefactory-mcp");
+        mkdirSync(dir, { recursive: true });
+        const file = path.join(dir, `${token}.json`);
+        const config = {
+            mcpServers: {
+                board: {
+                    command: this.opts.mcpServer.command,
+                    args: this.opts.mcpServer.args,
+                    env: { SOFTWAREFACTORY_URL: this.boardUrl, SOFTWAREFACTORY_RUN_TOKEN: token },
+                },
+            },
+        };
+        writeFileSync(file, JSON.stringify(config), { mode: 0o600 });
+        return file;
+    }
+    startRun(agent, task, kind) {
+        const controller = new AbortController();
+        const token = randomBytes(18).toString("base64url");
+        const mcpConfig = this.mcpConfigFor(token);
+        const children = this.store.tasks().filter((t) => t.parentId === task.id);
+        const resuming = kind === "build" && Boolean(task.sessionId && task.feedback);
+        const builder = this.store.agents().find((a) => a.id === task.runs.filter((r) => r.kind !== "review").at(-1)?.agentId);
+        // Built when the run starts, after the worktree is ready (it can fill in the base branch).
+        const prompt = () => {
+            const t = this.store.getTask(task.id);
+            if (kind === "review")
+                return reviewPrompt(t, agent, builder);
+            if (resuming)
+                return feedbackPrompt(t);
+            return taskPrompt(t, agent, { boardTools: Boolean(mcpConfig), subtasksDone: children.length ? children : undefined });
+        };
+        this.store.mutateTask(task.id, (t) => {
+            if (kind === "build") {
+                t.status = "in_progress";
+                t.needsReview = false;
+            }
+            t.agentId = agent.id;
+            t.runs.push({ agentId: agent.id, kind, startedAt: new Date().toISOString() });
+        });
+        const what = kind === "review" ? "is reviewing this" : `picked this up${resuming ? " with the review notes" : children.length ? " to put the subtasks together" : ""}`;
+        this.store.log(task.id, "info", `${agent.name} ${what}.`);
+        if (resuming)
+            this.store.log(task.id, "user", task.feedback ?? "");
+        const onEvent = (e) => {
+            if (!this.findTask(task.id))
+                return;
+            if (e.type === "session") {
+                if (kind === "build")
+                    this.store.mutateTask(task.id, (t) => (t.sessionId = e.sessionId));
+            }
+            else {
+                const kind = e.type === "stderr" || (e.type === "output" && e.error) ? "error" : e.type;
+                this.store.log(task.id, kind, e.text, agent.id);
+            }
+        };
+        const runOptions = () => ({
+            prompt: prompt(),
+            cwd: task.workspace,
+            sessionId: resuming ? task.sessionId : undefined,
+            model: agent.model || undefined,
+            pluginDir: this.skills?.pluginDirIfAny(agent.id),
+            mcpConfig,
+            boardToken: token,
+            permissionMode: agent.permissionMode ?? this.store.settings.permissionMode,
+            disallowedTools: (agent.blocked ?? []).flatMap((c) => CAPABILITY_TOOLS[c]),
+            signal: controller.signal,
+            onEvent,
+        });
+        let started;
+        try {
+            started = task.repo ? this.prepareWorktree(task.id).then(() => this.runner.run(runOptions())) : this.runner.run(runOptions());
+        }
+        catch (err) {
+            started = Promise.reject(err);
+        }
+        const run = { taskId: task.id, kind, controller, token, done: Promise.resolve() };
+        run.done = started
+            .catch((err) => ({ ok: false, summary: `Agent crashed: ${err.message}` }))
+            .then((result) => {
+            this.active.delete(agent.id);
+            this.noteHealth(result);
+            if (mcpConfig)
+                rmSync(mcpConfig, { force: true });
+            if (!this.findTask(task.id))
+                return; // deleted while running
+            if (kind === "review")
+                this.finishReview(agent, task.id, run, result);
+            else
+                this.finishBuild(task.id, result);
+        })
+            .finally(() => this.tick());
+        this.active.set(agent.id, run);
+    }
+    /** Spot runs that failed because Claude Code can't work at all, and say so on the board until a run works. */
+    noteHealth(result) {
+        const before = this.notice;
+        if (result.ok)
+            this.notice = undefined;
+        else if (!result.cancelled && AUTH_ERROR.test(result.summary)) {
+            this.notice = "Claude Code isn't signed in. Open a terminal, run claude, sign in, then press Run again on the card.";
+        }
+        else if (!result.cancelled && /not found|ENOENT/i.test(result.summary) && /claude/i.test(result.summary)) {
+            this.notice = "Claude Code isn't installed. Run: npm install -g @anthropic-ai/claude-code, then run claude once to sign in.";
+        }
+        if (this.notice !== before)
+            this.store.emit("change");
+    }
+    withGit(fn) {
+        const next = this.gitQueue.then(fn, fn);
+        this.gitQueue = next.catch(() => undefined);
+        return next;
+    }
+    /** Give a git card its own worktree on its own branch before an agent starts. */
+    prepareWorktree(taskId) {
+        return this.withGit(async () => {
+            const t = this.store.getTask(taskId);
+            if (!t.repo || !t.branch)
+                return;
+            try {
+                const base = t.base ?? (await currentBranch(t.repo));
+                if (!t.base)
+                    this.store.mutateTask(taskId, (x) => (x.base = base));
+                if ((await ensureWorktree(t.repo, t.workspace, t.branch, base)) === "created") {
+                    this.store.log(taskId, "info", `Made branch ${t.branch} from ${base}, in its own worktree.`);
+                }
+            }
+            catch (err) {
+                throw new Error(`Couldn't set up the git worktree: ${err.message}`);
+            }
+        });
+    }
+    /** A Done git card no longer needs its worktree folder. The branch stays (and its pull request). */
+    retireWorktree(taskId) {
+        const t = this.findTask(taskId);
+        if (!t?.repo || t.status !== "done" || this.runFor(taskId))
+            return;
+        const { repo, workspace } = t;
+        void this.withGit(async () => {
+            if (await removeWorktree(repo, workspace))
+                this.store.log(taskId, "info", `Removed its worktree folder. Branch ${t.branch} is kept.`);
+        }).catch(() => undefined);
+    }
+    closeRun(taskId, result) {
+        const cancelled = Boolean(result.cancelled);
+        this.store.mutateTask(taskId, (t) => {
+            const r = t.runs.at(-1);
+            if (r) {
+                r.endedAt = new Date().toISOString();
+                r.outcome = cancelled ? "cancelled" : result.ok ? "success" : "error";
+                r.summary = result.summary;
+                if (result.costUsd !== undefined)
+                    r.costUsd = result.costUsd;
+            }
+            t.agentId = undefined;
+        });
+        this.store.log(taskId, cancelled ? "info" : result.ok ? "result" : "error", result.summary);
+        return cancelled;
+    }
+    finishBuild(taskId, result) {
+        const cancelled = this.closeRun(taskId, result);
+        if (cancelled)
+            return; // whoever cancelled already moved the card
+        const reviews = this.store.getTask(taskId).runs.filter((r) => r.kind === "review").length;
+        const open = this.store.tasks().filter((c) => c.parentId === taskId && c.status !== "done");
+        this.store.mutateTask(taskId, (task) => {
+            if (result.sessionId)
+                task.sessionId = result.sessionId;
+            task.feedback = undefined;
+            if (open.length && result.ok) {
+                // The agent split the card: wait in To do for the subtasks, then come back to integrate.
+                task.status = "todo";
+                task.dependsOn = [...new Set([...task.dependsOn, ...open.map((c) => c.id)])];
+                return;
+            }
+            task.status = "review";
+            task.needsReview = result.ok && this.hasReviewer() && reviews < MAX_AUTO_REVIEWS;
+        });
+        if (open.length && result.ok)
+            this.store.log(taskId, "info", `Split into ${open.length} subtasks. This card waits in To do until they are Done.`);
+        else if (result.ok && this.hasReviewer() && reviews >= MAX_AUTO_REVIEWS) {
+            this.store.log(taskId, "info", `Reviewed ${MAX_AUTO_REVIEWS} times already. Over to you.`);
+        }
+    }
+    finishReview(agent, taskId, run, result) {
+        const cancelled = this.closeRun(taskId, result);
+        if (cancelled) {
+            this.store.mutateTask(taskId, (task) => (task.needsReview = task.status === "review"));
+            return;
+        }
+        const d = run.decision;
+        if (!d) {
+            this.store.mutateTask(taskId, (task) => (task.needsReview = false));
+            this.store.log(taskId, "info", `${agent.name} finished without approving or requesting changes. Over to you.`);
+            return;
+        }
+        const at = new Date().toISOString();
+        if (d.verdict === "approved") {
+            // Subtasks go straight to Done so the team keeps moving; you give the final OK on the card they add up to.
+            const toDone = this.store.settings.autoApprove || Boolean(this.store.getTask(taskId).parentId);
+            this.store.mutateTask(taskId, (task) => {
+                task.needsReview = false;
+                task.review = { agentId: agent.id, verdict: "approved", notes: d.notes, at };
+                if (toDone)
+                    task.status = "done";
+            });
+            this.store.log(taskId, "result", `${agent.name} approved${toDone ? " and moved it to Done" : ". Ready for your final OK"}: ${d.notes}`);
+            if (toDone)
+                this.retireWorktree(taskId);
+        }
+        else {
+            this.store.mutateTask(taskId, (task) => {
+                task.needsReview = false;
+                task.review = { agentId: agent.id, verdict: "changes", notes: d.notes, at };
+                task.feedback = d.notes;
+                task.status = "todo";
+            });
+            this.store.log(taskId, "user", `${agent.name} requested changes:\n${d.notes}`);
+        }
+    }
+    /** The active run's token for a card. Tests use it to act as the agent. */
+    runToken(taskId) {
+        return this.runFor(taskId)?.token;
+    }
+    // ---------------------------------------------------------------- board tools for agents
+    /**
+     * What an agent can do to the board while it runs, authorised by its run token.
+     * The board MCP server calls this through the local HTTP API.
+     */
+    agentAction(token, action, args) {
+        const run = [...this.active.entries()].find(([, r]) => r.token === token);
+        if (!run)
+            throw new Error("This run has ended or the token is wrong.");
+        const [agentId, r] = run;
+        const me = this.store.getAgent(agentId);
+        const text = (k, required = true) => {
+            const v = args[k];
+            if (typeof v === "string" && v.trim())
+                return v.trim();
+            if (required)
+                throw new Error(`${k} is required`);
+            return "";
+        };
+        const cardId = (k = "card_id") => {
+            const id = text(k);
+            this.store.getTask(id);
+            return id;
+        };
+        switch (action) {
+            case "board_view":
+                return {
+                    you: { agent: me.name, card: r.taskId, doing: r.kind },
+                    cards: this.store.tasks().map((t) => ({
+                        id: t.id,
+                        title: t.title,
+                        column: COLUMN_TITLES[t.status],
+                        agent: t.agentId ? this.store.getAgent(t.agentId).name : undefined,
+                        parent: t.parentId,
+                        waits_for: this.blockers(t).map((b) => b.id),
+                        pr: t.prUrl,
+                    })),
+                };
+            case "card_get": {
+                const t = this.store.getTask(cardId());
+                return {
+                    id: t.id,
+                    title: t.title,
+                    description: t.description,
+                    column: COLUMN_TITLES[t.status],
+                    parent: t.parentId,
+                    subtasks: this.store.tasks().filter((c) => c.parentId === t.id).map((c) => ({ id: c.id, title: c.title, column: COLUMN_TITLES[c.status] })),
+                    waits_for: this.blockers(t).map((b) => b.id),
+                    last_summary: t.runs.at(-1)?.summary,
+                    review: t.review,
+                    pr: t.prUrl,
+                    recent_log: t.log.slice(-15).map((l) => `${l.kind}: ${l.text}`),
+                };
+            }
+            case "card_create": {
+                const dependsOn = Array.isArray(args.depends_on) ? args.depends_on.filter((x) => typeof x === "string") : [];
+                const asSubtask = args.as_subtask !== false;
+                const card = this.store.createTask({
+                    title: text("title"),
+                    description: text("description", false),
+                    parentId: asSubtask ? r.taskId : undefined,
+                    dependsOn,
+                });
+                this.store.log(card.id, "info", `Created by ${me.name}${asSubtask ? ` as a subtask of ${r.taskId}` : ""}.`);
+                if (asSubtask)
+                    this.store.log(r.taskId, "info", `${me.name} split off subtask ${card.id}: ${card.title}`);
+                this.tick();
+                return { created: card.id, column: "To do", waits_for: dependsOn };
+            }
+            case "card_comment": {
+                const id = cardId();
+                this.store.log(id, "comment", `${me.name}: ${text("text")}`);
+                return { ok: true };
+            }
+            case "card_move": {
+                const id = cardId();
+                const to = text("column").toLowerCase().replace(/\s+/g, "_");
+                const status = (["todo", "to_do", "review", "done"].includes(to) ? (to === "to_do" ? "todo" : to) : undefined);
+                if (!status)
+                    throw new Error('column must be "To do", "Review" or "Done"');
+                if (id === r.taskId)
+                    throw new Error("The board moves your own card when your run ends.");
+                if (this.runFor(id))
+                    throw new Error("Another agent is working on that card.");
+                this.store.setStatus(id, status);
+                this.store.log(id, "info", `${me.name} moved this to ${COLUMN_TITLES[status]}.`);
+                this.tick();
+                return { ok: true };
+            }
+            case "card_set_pr": {
+                const url = text("url");
+                if (!/^https?:\/\//.test(url))
+                    throw new Error("url must start with http");
+                this.store.mutateTask(r.taskId, (t) => (t.prUrl = url));
+                this.store.log(r.taskId, "info", `${me.name} opened a pull request: ${url}`);
+                return { ok: true };
+            }
+            case "review_approve":
+            case "review_request_changes": {
+                if (r.kind !== "review")
+                    throw new Error("Only a reviewer run can approve or request changes.");
+                if (r.decision)
+                    throw new Error("You already gave your verdict.");
+                r.decision = { verdict: action === "review_approve" ? "approved" : "changes", notes: text(action === "review_approve" ? "summary" : "notes") };
+                return { ok: true, note: "Recorded. Finish your run now." };
+            }
+            default:
+                throw new Error(`Unknown board action: ${action}`);
+        }
+    }
+    // ---------------------------------------------------------------- actions the UI can take
+    addSkill(agentId, fileName, content) {
+        if (!this.skills)
+            throw new Error("Skills are not available");
+        this.store.getAgent(agentId);
+        const info = this.skills.add(agentId, fileName, content);
+        this.store.emit("change");
+        return info;
+    }
+    removeSkill(agentId, name) {
+        if (!this.skills)
+            throw new Error("Skills are not available");
+        this.skills.remove(agentId, name);
+        this.store.emit("change");
+    }
+    createTask(input) {
+        const task = this.store.createTask(input);
+        this.store.log(task.id, "info", `Created. Work folder: ${task.workspace}`);
+        this.tick();
+        return task;
+    }
+    updateTask(id, patch) {
+        return this.store.updateTask(id, patch);
+    }
+    cancelRun(taskId) {
+        const r = this.runFor(taskId);
+        if (!r)
+            return undefined;
+        r.controller.abort();
+        return r.done;
+    }
+    /** Drag a card to a column. Leaving In progress cancels the run. Agents move cards into In progress. */
+    async moveTask(id, status) {
+        const task = this.store.getTask(id);
+        if (status === "in_progress" && task.status !== "in_progress") {
+            throw new Error("Cards move to In progress when an agent picks them up. Put it in To do instead.");
+        }
+        const running = this.runFor(id);
+        if (running) {
+            this.store.mutateTask(id, (t) => {
+                t.status = status;
+                t.needsReview = false;
+            });
+            await this.cancelRun(id);
+            this.store.log(id, "info", `Stopped and moved to ${COLUMN_TITLES[status]}.`);
+        }
+        else {
+            this.store.mutateTask(id, (t) => {
+                t.status = status;
+                if (status !== "review")
+                    t.needsReview = false;
+            });
+        }
+        if (status === "done")
+            this.retireWorktree(id);
+        this.tick();
+        return this.store.getTask(id);
+    }
+    /** Review -> Done, by a person. */
+    async approve(id) {
+        if (this.runFor(id))
+            await this.cancelRun(id);
+        const t = this.store.mutateTask(id, (task) => {
+            task.status = "done";
+            task.needsReview = false;
+        });
+        this.store.log(id, "info", "Approved.");
+        this.retireWorktree(id);
+        this.tick(); // cards waiting on this one may be ready now
+        return t;
+    }
+    /** Review -> To do, with notes the builder gets on its next run. */
+    async sendBack(id, notes) {
+        if (!notes.trim())
+            throw new Error("Say what should change");
+        if (this.runFor(id))
+            await this.cancelRun(id);
+        const t = this.store.mutateTask(id, (task) => {
+            task.feedback = notes.trim();
+            task.status = "todo";
+            task.needsReview = false;
+        });
+        this.store.log(id, "info", "Sent back with notes.");
+        this.tick();
+        return t;
+    }
+    /** Ask the reviewer agents to look at a card in Review again. */
+    requestReview(id) {
+        const t = this.store.getTask(id);
+        if (t.status !== "review")
+            throw new Error("Only cards in Review can be reviewed");
+        if (!this.hasReviewer())
+            throw new Error("No reviewer agent. Give an agent the Review duty first.");
+        this.store.mutateTask(id, (task) => (task.needsReview = true));
+        this.tick();
+        return this.store.getTask(id);
+    }
+    /** Stop a running card and put it in Review, so it is not picked up again straight away. */
+    async cancel(id) {
+        const r = this.runFor(id);
+        if (!r)
+            return;
+        await this.moveTask(id, "review");
+    }
+    async deleteTask(id) {
+        this.store.getTask(id);
+        const running = this.cancelRun(id);
+        this.store.deleteTask(id);
+        await running;
+        this.tick();
+    }
+    addAgent(input) {
+        const a = this.store.addAgent(input);
+        this.tick();
+        return a;
+    }
+    updateAgent(id, patch) {
+        const a = this.store.updateAgent(id, patch);
+        this.tick();
+        return a;
+    }
+    async removeAgent(id) {
+        this.store.updateAgent(id, { paused: true }); // so it can't pick the task up again
+        const run = this.active.get(id);
+        if (run)
+            await this.moveTask(run.taskId, run.kind === "review" ? "review" : "todo");
+        if (run?.kind === "review")
+            this.store.mutateTask(run.taskId, (t) => (t.needsReview = true));
+        this.store.removeAgent(id);
+        this.skills?.removeAgent(id);
+        this.tick();
+    }
+}

@@ -142,6 +142,8 @@ function onMessage(/** @type {any} */ m) {
       state.tasks = m.tasks;
       state.agents = m.agents;
       state.settings = m.settings;
+      $("#notice").hidden = !m.notice;
+      $("#notice").textContent = m.notice ?? "";
       render();
       break;
     case "log": {
