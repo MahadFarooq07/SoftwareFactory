@@ -20,6 +20,27 @@ function persona(agent: Agent): string {
   return agent.role ? `\n\n# Your persona\n${agent.role}` : "";
 }
 
+/** What a builder needs to know when the card has its own branch. */
+function gitText(task: Task, subtasks?: Task[]): string {
+  if (!task.repo || !task.branch) return "";
+  const lines = [
+    `\n\n# Git`,
+    `This folder is a git worktree of ${task.repo}, on branch ${task.branch}, which starts from ${task.base ?? "the base branch"}.`,
+    "- Commit your work on this branch in small, clear commits. Don't switch branches and don't touch other worktrees.",
+  ];
+  if (task.parentId) {
+    lines.push(`- This is a subtask: don't push or open a pull request. The card it belongs to merges ${task.branch} into ${task.base} when it puts the pieces together.`);
+  } else {
+    lines.push(
+      `- When the work is done and committed, if the repository has a remote and the GitHub CLI (gh) works, push the branch (git push -u origin ${task.branch}) and open a pull request into ${task.base ?? "the base branch"} (gh pr create --base ${task.base ?? "<base>"} --head ${task.branch}), with a clear title and a description of what changed and how it was tested. Then record its URL with the card_set_pr board tool. If you can't push or open a PR, say why in your summary.`,
+    );
+  }
+  if (subtasks?.length) {
+    lines.push(`- First merge each subtask's branch into ${task.branch}, resolving any conflicts:\n${subtasks.map((s) => `  git merge ${s.branch}`).join("\n")}`);
+  }
+  return lines.join("\n");
+}
+
 function cardText(task: Task): string {
   return `# Card ${task.id}: ${task.title}${task.description ? `\n\n${task.description}` : ""}`;
 }
@@ -31,7 +52,7 @@ export function taskPrompt(task: Task, agent: Agent, opts: { boardTools: boolean
         .map((s) => `- ${s.id} ${s.title}: ${s.runs.at(-1)?.summary?.split("\n")[0] ?? "done"}`)
         .join("\n")}\nPut the pieces together, make sure the whole thing works end to end, and summarise.`
     : "";
-  return `${HOUSE_RULES}${tools}${persona(agent)}\n\n${cardText(task)}${integrate}`;
+  return `${HOUSE_RULES}${tools}${gitText(task, opts.subtasksDone)}${persona(agent)}\n\n${cardText(task)}${integrate}`;
 }
 
 /** The prompt for a run that continues an earlier build session after review. */
@@ -42,6 +63,10 @@ export function feedbackPrompt(task: Task): string {
 export function reviewPrompt(task: Task, agent: Agent, builder: Agent | undefined): string {
   const summary = task.runs.filter((r) => r.kind !== "review").at(-1)?.summary ?? "(no summary)";
   const pr = task.prUrl ? `\nPull request: ${task.prUrl} (you can read it with gh if it is installed).` : "";
+  const diff =
+    task.repo && task.branch
+      ? `\nThis folder is a worktree on branch ${task.branch}. Review the change with: git log ${task.base}..HEAD and git diff ${task.base}...HEAD`
+      : "";
   return `You are a reviewer in SoftwareFactory, a kanban board where a team of AI agents builds what people ask for.
 ${builder ? builder.name : "Another agent"} finished the card below in the current folder. Review their work:
 - Read the card, then the code. If it is a git repository, look at the diff and history.
@@ -56,5 +81,5 @@ ${persona(agent)}
 ${cardText(task)}
 
 ## Builder's summary
-${summary}${pr}`;
+${summary}${pr}${diff}`;
 }

@@ -126,11 +126,14 @@ export class Store extends EventEmitter {
     const parent = input.parentId ? this.getTask(input.parentId) : undefined;
     const dependsOn = [...new Set(input.dependsOn ?? [])];
     for (const dep of dependsOn) this.getTask(dep); // must exist
-    const workspace = parent
-      ? parent.workspace
-      : input.workspace?.trim()
-      ? path.resolve(input.workspace.trim())
-      : path.join(this.state.settings.workspaceRoot, `${slugify(title)}-${id}`);
+    const own = path.join(this.state.settings.workspaceRoot, `${slugify(title)}-${id}`);
+    // With a repository, every card (subtasks too) gets its own worktree so agents can work in parallel.
+    // Without one, subtasks share their parent's folder.
+    const repo = parent ? parent.repo : input.workspace?.trim() ? undefined : this.state.settings.repoPath || undefined;
+    const workspace = repo ? own : parent ? parent.workspace : input.workspace?.trim() ? path.resolve(input.workspace.trim()) : own;
+    const git = repo
+      ? { repo, branch: `sf/${slugify(title)}-${id}`, base: parent ? parent.branch : this.state.settings.baseBranch || undefined }
+      : {};
     const task: Task = {
       id,
       title,
@@ -139,6 +142,7 @@ export class Store extends EventEmitter {
       workspace,
       parentId: parent?.id,
       dependsOn,
+      ...git,
       runs: [],
       log: [],
       createdAt: now(),
