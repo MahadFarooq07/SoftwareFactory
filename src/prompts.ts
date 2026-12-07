@@ -68,7 +68,7 @@ export function taskPrompt(task: Task, agent: Agent, opts: { boardTools: boolean
 
 /** The prompt for a run that continues an earlier build session after review. */
 export function feedbackPrompt(task: Task): string {
-  return `Your work on this card was sent back with these notes. Address every point, re-run the tests, and finish with an updated summary.\n\n${task.feedback ?? ""}`;
+  return `# Card ${task.id}: ${task.title}\n\nYour work on this card was sent back with these notes. Address every point, re-run the tests, and finish with an updated summary.\n\n${task.feedback ?? ""}`;
 }
 
 export function reviewPrompt(task: Task, agent: Agent, builder: Agent | undefined): string {

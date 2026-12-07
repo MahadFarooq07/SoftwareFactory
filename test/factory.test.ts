@@ -18,7 +18,7 @@ describe("Factory", () => {
     const { factory, store } = setup(
       new FakeRunner(async (o) => {
         o.attachInput?.((text) => (heard.push(text), true));
-        if (o.prompt.includes("# Card")) await new Promise<void>((r) => (release = r));
+        if (o.prompt.includes("# Card") && !o.prompt.includes("sent back")) await new Promise<void>((r) => (release = r));
         return { ok: true, summary: "Done.", sessionId: "s1" };
       }),
     );
