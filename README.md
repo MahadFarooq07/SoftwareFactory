@@ -4,7 +4,7 @@ A kanban board where AI agents pick up your tasks and build them, running on you
 
 Add a card to **To do**. A free agent from the sidebar picks it up, moves it to **In progress**, and works on it with Claude Code in the task's own folder. When it finishes, the card lands in **Review** with a summary. Approve it to **Done**, or send it back with notes and the same agent continues the same Claude Code session.
 
-> Status: early. The core and the local server are in; the web board lands next.
+![The board with agents working](docs/board.png)
 
 ## Run it
 
@@ -12,6 +12,8 @@ Add a card to **To do**. A free agent from the sidebar picks it up, moves it to 
 npx github:MahadFarooq07/SoftwareFactory          # agents use your Claude Code login
 npx github:MahadFarooq07/SoftwareFactory --demo   # pretend agents, to try the board without Claude Code
 ```
+
+Then press **N** (or **New task**), describe what you want, and watch an agent pick it up. Click a card to see its live log, approve it, or send it back with notes. Drag cards between columns; use the sidebar to add, pause or edit agents (name, model, role).
 
 It starts a local server on http://127.0.0.1:4141, prints a link with an access token, and opens the board in your browser. Press Ctrl+C to stop; running tasks go back to To do and pick up again next time. `--help` lists the options (port, data folder, `--use-api-key`, and more).
 
