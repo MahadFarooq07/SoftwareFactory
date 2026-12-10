@@ -15,6 +15,7 @@ import { SkillLibrary } from "./skills.js";
 import { Store } from "./store.js";
 import { DemoPrClient, GhPrClient } from "./prs.js";
 import { TerminalHub } from "./terminals.js";
+import { BrowserShooter, findBrowser, ShotStore } from "./shots.js";
 const here = path.dirname(fileURLToPath(import.meta.url));
 const pkgRoot = path.resolve(here, "..");
 const HELP = `SoftwareFactory: a kanban board where AI agents build your tasks with Claude Code.
@@ -115,6 +116,13 @@ function doctor(claudeBin) {
         detail: gh.status === 0 ? "signed in" : gh.error ? "not installed" : "not signed in",
         fix: "Only needed for agents to open pull requests: install https://cli.github.com, then run gh auth login",
     });
+    const browser = findBrowser();
+    checks.push({
+        ok: browser ? true : "optional",
+        name: "Browser",
+        detail: browser ? path.basename(browser) : "not found",
+        fix: "Agents take screenshots with Chrome, Edge or Chromium: install one, or set SOFTWAREFACTORY_BROWSER to its path",
+    });
     process.stdout.write("\n");
     for (const c of checks) {
         const mark = c.ok === true ? "✓" : c.ok === "optional" ? "–" : "✗";
@@ -203,6 +211,8 @@ async function main() {
         demo: values.demo,
         prs: values.demo ? new DemoPrClient() : new GhPrClient(),
         prPollMs: values.demo ? 3000 : 60_000,
+        shots: new ShotStore(path.join(home, "shots")),
+        shooter: new BrowserShooter(),
     });
     demo?.attach((t, action, args) => factory.agentAction(t, action, args));
     const token = loadToken(home);

@@ -32,6 +32,21 @@ export const TOOLS = [
         inputSchema: obj({ card_id: str("The card's id"), column: { type: "string", enum: ["To do", "Review", "Done"] } }, ["card_id", "column"]),
     },
     { name: "card_set_pr", description: "Record the URL of the pull request you opened for your current card.", inputSchema: obj({ url: str("Pull request URL") }, ["url"]) },
+    {
+        name: "card_screenshot",
+        description: "Take a screenshot of a web page or local HTML file and attach it to your card as proof of the work. Use it whenever the card changes something people see. Returns the saved file: Read it to look at the page yourself and check that everything fits.",
+        inputSchema: obj({
+            url: str("Address of the page, like http://localhost:3000/signup or file:///full/path/page.html. Start the app first."),
+            caption: str("What it shows, like \"Signup page after: error under the email field\" or \"Before: old header\""),
+            width: { type: "number", description: "Window width in pixels. 1280 for desktop (default), 390 for a phone." },
+            height: { type: "number", description: "Window height in pixels (default 800). Use more to capture a long page." },
+        }, ["url", "caption"]),
+    },
+    {
+        name: "card_attach",
+        description: "Attach an image file (PNG, JPEG, GIF or WebP) to your card as proof of the work, such as a screenshot you took with your own tools or a design you made.",
+        inputSchema: obj({ path: str("Path of the image, relative to your folder or absolute"), caption: str("What it shows") }, ["path", "caption"]),
+    },
     { name: "review_approve", description: "Reviewers only: approve the work on the card you are reviewing.", inputSchema: obj({ summary: str("What you checked and why it is good") }, ["summary"]) },
     {
         name: "review_request_changes",

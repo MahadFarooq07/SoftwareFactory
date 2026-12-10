@@ -83,6 +83,10 @@ The board then keeps an eye on each pull request:
 - when the pull request is merged, the card moves to Done;
 - turn on **Merge a card's pull request when the card is Done and its checks pass** in Settings and the board merges it for you.
 
+## Proof of the work
+
+When a card changes something people see, the agent starts it and takes screenshots with a headless copy of your Chrome, Edge or Chromium (at desktop and phone widths, before and after). It looks at each one itself and fixes anything that doesn't fit, and the screenshots are kept on the card. Reviewers check them too.
+
 ## Agents
 
 The sidebar lists your agents. Click one to open its editor, where you can:
