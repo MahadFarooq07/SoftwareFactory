@@ -56,6 +56,9 @@ export class DemoRunner {
             steps.push(tool("Write: NOTES.md"), () => {
                 mkdirSync(opts.cwd, { recursive: true });
                 writeFileSync(path.join(opts.cwd, "NOTES.md"), `# ${title}\n\nDemo run at ${new Date().toISOString()}.\n`);
+                // A tiny test suite, so the board's own test run has something to run.
+                writeFileSync(path.join(opts.cwd, "package.json"), JSON.stringify({ name: "demo", private: true, scripts: { test: "node test.js" } }, null, 2));
+                writeFileSync(path.join(opts.cwd, "test.js"), 'console.log("✓ renders the page\\n✓ handles empty input\\n✓ works on a phone\\n\\n3 tests passed");\n');
             });
             steps.push(tool("Bash: npm test"), output(" ✓ 8 tests passed\n\nTest Files  2 passed (2)\n     Tests  8 passed (8)\n  Duration  1.2s"), say("All tests pass."));
             const page = path.join(opts.cwd, "index.html");

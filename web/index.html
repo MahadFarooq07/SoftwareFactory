@@ -194,6 +194,12 @@
           <label>Folders for cards without a repository<input name="workspaceRoot" autocomplete="off" /></label>
         </fieldset>
         <fieldset class="group">
+          <legend>Tests</legend>
+          <label><span>Test command <span class="opt">optional</span></span><input name="checkCommand" placeholder="Detected: npm test, cargo test, go test, pytest, make test" autocomplete="off" spellcheck="false" /></label>
+          <label><span>Install command <span class="opt">optional</span></span><input name="setupCommand" placeholder="Detected: npm ci, pnpm install, yarn install" autocomplete="off" spellcheck="false" /></label>
+          <p class="hint">After every build the board runs the tests in the card's folder. If they fail, the card goes straight back to its builder with the output, before any review. New worktrees get their dependencies installed first. Leave a box empty to detect the command, or type <code>none</code> to skip it.</p>
+        </fieldset>
+        <fieldset class="group">
           <legend>How much freedom</legend>
           <label>Agent permissions
             <select name="permissionMode">
