@@ -79,9 +79,9 @@ export class Factory {
         this.running = true;
         this.tick();
         if (this.opts.prs) {
-            this.prTimer = setInterval(() => void this.checkPrs(), this.opts.prPollMs ?? 60_000);
+            this.prTimer = setInterval(() => void this.checkPrs().then(() => this.autoImport()), this.opts.prPollMs ?? 60_000);
             this.prTimer.unref();
-            void this.checkPrs();
+            void this.checkPrs().then(() => this.autoImport());
         }
     }
     /** Stop picking up work and cancel runs in progress. */
@@ -722,6 +722,43 @@ export class Factory {
             const msg = err.message;
             this.store.mutateTask(taskId, (x) => x.pr && (x.pr.mergeError = msg));
             this.store.log(taskId, "error", `Couldn't merge the pull request: ${msg}`);
+        }
+    }
+    // ---------------------------------------------------------------- GitHub issues
+    /**
+     * Turn the repository's open GitHub issues into cards, skipping ones already on the board.
+     * With a label, only issues that carry it. Returns the new cards.
+     */
+    async importIssues(label = this.store.settings.issueLabel) {
+        const client = this.opts.issues;
+        const repo = this.store.settings.repoPath;
+        if (!client)
+            throw new Error("Issues aren't available on this board.");
+        if (!repo && !this.demo)
+            throw new Error("Set a Git repository in Settings first.");
+        const issues = await client.list(repo ?? "", label?.trim() || undefined);
+        const known = new Set(this.store.tasks().flatMap((t) => (t.issue ? [t.issue.url] : [])));
+        const made = [];
+        for (const i of issues) {
+            if (known.has(i.url))
+                continue;
+            const t = this.store.createTask({ title: i.title, description: `${i.body}${i.body ? "\n\n" : ""}From GitHub issue #${i.number}: ${i.url}`, issue: { number: i.number, url: i.url } });
+            this.store.log(t.id, "info", `Made from issue #${i.number}. Work folder: ${t.workspace}`);
+            made.push(t);
+        }
+        if (made.length)
+            this.tick();
+        return made;
+    }
+    /** Pick up labelled issues by themselves, on the same timer as pull requests. */
+    async autoImport() {
+        if (!this.store.settings.issueLabel?.trim() || (!this.store.settings.repoPath && !this.demo))
+            return;
+        try {
+            await this.importIssues();
+        }
+        catch {
+            /* gh missing or offline: try again next time */
         }
     }
     // ---------------------------------------------------------------- board tools for agents

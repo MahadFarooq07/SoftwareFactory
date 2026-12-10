@@ -176,6 +176,8 @@ button.primary, button.success { border-color: transparent; }
 .column-head { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 6px 8px 4px 12px; font-weight: 600; font-size: 13.5px; }
 .column-head .count { color: var(--muted); font-weight: 500; font-size: 12.5px; font-variant-numeric: tabular-nums; }
 .column-head .icon-btn { margin-left: auto; }
+.column-head .col-actions { margin-left: auto; display: inline-flex; gap: 2px; }
+.column-head .col-actions .icon-btn { margin-left: 0; }
 .col-hint { margin: -4px 12px 8px; color: var(--muted); font-size: 12px; }
 .status-ico { width: 16px; height: 16px; flex: none; }
 .s-todo { color: var(--gray-dot); }

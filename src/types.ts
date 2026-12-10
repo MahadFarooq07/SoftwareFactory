@@ -67,6 +67,8 @@ export interface Task {
   needsReview?: boolean;
   /** The latest review by an agent. */
   review?: { agentId: string; verdict: "approved" | "changes"; notes: string; at: string };
+  /** The GitHub issue this card came from. Its pull request closes it. */
+  issue?: { number: number; url: string };
   /** Pull request for this card's work, if the agent opened one. */
   prUrl?: string;
   /** What the board last saw on that pull request. */
@@ -142,6 +144,8 @@ export interface Settings {
   repoPath?: string;
   /** Branch new cards start from. Empty means whatever the repository has checked out. */
   baseBranch?: string;
+  /** Open GitHub issues with this label become cards by themselves. Empty: only when you press Import. */
+  issueLabel?: string;
   /** Installs dependencies in each new worktree. Empty: detect it (npm ci and friends). "none": skip. */
   setupCommand?: string;
   /** Runs the tests after each build, before review. Empty: detect it (npm test, cargo test, ...). "none": skip. */

@@ -15,6 +15,7 @@ import { SkillLibrary } from "./skills.js";
 import { Store } from "./store.js";
 import { DemoPrClient, GhPrClient } from "./prs.js";
 import { TerminalHub } from "./terminals.js";
+import { DemoIssueClient, GhIssueClient } from "./issues.js";
 import { BrowserShooter, findBrowser, ShotStore, SketchShooter } from "./shots.js";
 const here = path.dirname(fileURLToPath(import.meta.url));
 const pkgRoot = path.resolve(here, "..");
@@ -211,6 +212,7 @@ async function main() {
         demo: values.demo,
         prs: values.demo ? new DemoPrClient() : new GhPrClient(),
         prPollMs: values.demo ? 3000 : 60_000,
+        issues: values.demo ? new DemoIssueClient() : new GhIssueClient(),
         shots: new ShotStore(path.join(home, "shots")),
         // Demo boards still show screenshots without Chrome: they draw a sketch of the page instead.
         shooter: values.demo && !findBrowser() ? new SketchShooter() : new BrowserShooter(),

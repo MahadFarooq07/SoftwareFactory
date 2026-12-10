@@ -76,6 +76,8 @@ Open **Settings** and set **Git repository** to a folder on your computer. Then 
 - is reviewed by reading its diff,
 - ends with a pull request on GitHub, if the [GitHub CLI](https://cli.github.com) (`gh`) is installed and signed in.
 
+Your GitHub issues can be the to-do list: press the issue button at the top of **To do** to add the repository's open issues as cards, or set a label in Settings (say `softwarefactory`) and every open issue with it becomes a card by itself. Each pull request says `Closes #<issue>`, so merging it closes the issue.
+
 The board then keeps an eye on each pull request:
 
 - the card's screenshots go on the pull request too, in one comment the board keeps up to date (the images live on a separate `softwarefactory-screenshots` branch, away from your code);

@@ -123,7 +123,7 @@ export class Store extends EventEmitter {
     return a;
   }
 
-  createTask(input: { title: string; description?: string; workspace?: string; parentId?: string; dependsOn?: string[] }): Task {
+  createTask(input: { title: string; description?: string; workspace?: string; parentId?: string; dependsOn?: string[]; issue?: Task["issue"] }): Task {
     const title = input.title.trim();
     if (!title) throw new Error("A task needs a title");
     const id = randomUUID().slice(0, 8);
@@ -146,6 +146,7 @@ export class Store extends EventEmitter {
       workspace,
       parentId: parent?.id,
       dependsOn,
+      ...(input.issue ? { issue: input.issue } : {}),
       ...git,
       runs: [],
       log: [],

@@ -14,6 +14,7 @@ export type ClientMessage =
   | { type: "message"; taskId: string; text: string }
   | { type: "agentInvite"; agentId: string }
   | { type: "resumeNow" }
+  | { type: "importIssues" }
   | { type: "cancel"; taskId: string }
   | { type: "deleteTask"; taskId: string }
   | { type: "getLog"; taskId: string }
@@ -33,7 +34,7 @@ export type ClientMessage =
   | { type: "addSkill"; agentId: string; fileName: string; content: string }
   | { type: "removeSkill"; agentId: string; name: string }
   | { type: "getSkill"; agentId: string; name: string }
-  | { type: "updateSettings"; workspaceRoot?: string; permissionMode?: Settings["permissionMode"]; autoApprove?: boolean; autoMerge?: boolean; repoPath?: string; baseBranch?: string; setupCommand?: string; checkCommand?: string };
+  | { type: "updateSettings"; workspaceRoot?: string; permissionMode?: Settings["permissionMode"]; autoApprove?: boolean; autoMerge?: boolean; repoPath?: string; baseBranch?: string; setupCommand?: string; checkCommand?: string; issueLabel?: string };
 
 /** Every client message carries an id, echoed back in its ack. */
 export type ClientEnvelope = ClientMessage & { id: string };
@@ -139,6 +140,8 @@ export function parseClientMessage(raw: string): ClientEnvelope {
       return { id, type: "agentInvite", agentId: agentId() };
     case "resumeNow":
       return { id, type: "resumeNow" };
+    case "importIssues":
+      return { id, type: "importIssues" };
     case "message":
       return { id, type: "message", taskId: taskId(), text: str(o, "text", true, 20_000)! };
     case "sendBack":
@@ -191,6 +194,7 @@ export function parseClientMessage(raw: string): ClientEnvelope {
         repoPath: str(o, "repoPath", false, 1000),
         setupCommand: str(o, "setupCommand", false, 500),
         checkCommand: str(o, "checkCommand", false, 500),
+        issueLabel: str(o, "issueLabel", false, 100),
         baseBranch: str(o, "baseBranch", false, 200),
       };
     }
