@@ -3,6 +3,7 @@ import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:f
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { currentBranch, ensureWorktree, removeWorktree } from "./git.ts";
+import { chooseCommand, detectCommands, runCommand, tail } from "./checks.ts";
 import type { AgentRunner, RunEvent, RunOptions, RunResult } from "./runner.ts";
 import { feedbackPrompt, reviewPrompt, taskPrompt } from "./prompts.ts";
 import { DEFAULT_LIMIT_WAIT_MS, LIMIT_ERROR, limitResetsAt } from "./limits.ts";
@@ -19,6 +20,9 @@ export const MAX_AUTO_REVIEWS = 3;
 
 /** After this many trips back to fix failing pull request checks, a person decides. */
 export const MAX_CI_FIXES = 2;
+
+/** After this many trips back because the project's tests failed on the board, the card goes to review anyway. */
+export const MAX_CHECK_FIXES = 2;
 
 interface ActiveRun {
   taskId: string;
@@ -68,6 +72,9 @@ export class Factory {
   private limitUntil: number | undefined;
   private limitTimer: NodeJS.Timeout | undefined;
   private checkingPrs: Promise<void> | undefined;
+  /** Cards whose tests the board is running now, after a build. */
+  private readonly checking = new Map<string, AbortController>();
+  private readonly checkRuns = new Set<Promise<void>>();
 
   constructor(
     readonly store: Store,
@@ -125,14 +132,15 @@ export class Factory {
     clearInterval(this.prTimer);
     clearTimeout(this.limitTimer);
     const runs = [...this.active.values()];
+    for (const id of [...this.checking.keys()]) this.stopChecks(id);
     for (const r of runs) r.controller.abort();
-    await Promise.all(runs.map((r) => r.done));
+    await Promise.all([...runs.map((r) => r.done), ...this.checkRuns]);
   }
 
   /** Resolves when no agent is working. For tests and shutdown. */
   async idle(): Promise<void> {
-    while (this.active.size > 0) {
-      await Promise.all([...this.active.values()].map((r) => r.done));
+    while (this.active.size > 0 || this.checkRuns.size > 0) {
+      await Promise.all([...[...this.active.values()].map((r) => r.done), ...this.checkRuns]);
       await new Promise((r) => setTimeout(r, 0));
     }
   }
@@ -165,7 +173,10 @@ export class Factory {
   }
 
   private workspaceBusy(workspace: string): boolean {
-    return [...this.active.values()].some((r) => this.findTask(r.taskId)?.workspace === workspace);
+    return (
+      [...this.active.values()].some((r) => this.findTask(r.taskId)?.workspace === workspace) ||
+      [...this.checking.keys()].some((id) => this.findTask(id)?.workspace === workspace)
+    );
   }
 
   private findTask(id: string): Task | undefined {
@@ -292,7 +303,11 @@ export class Factory {
     try {
       // An agent with its own terminal runs there; the rest run in the board's process.
       const runner = this.opts.terminals?.connected(agent.id) ? this.opts.terminals.runnerFor(agent.id) : this.runner;
-      started = task.repo ? this.prepareWorktree(task.id).then(() => runner.run(runOptions())) : runner.run(runOptions());
+      started = task.repo
+        ? this.prepareWorktree(task.id)
+            .then((created) => (created ? this.setUp(task.id, controller.signal) : undefined))
+            .then(() => runner.run(runOptions()))
+        : runner.run(runOptions());
     } catch (err) {
       started = Promise.reject(err);
     }
@@ -372,20 +387,101 @@ export class Factory {
   }
 
   /** Give a git card its own worktree on its own branch before an agent starts. */
-  private prepareWorktree(taskId: string): Promise<void> {
+  private prepareWorktree(taskId: string): Promise<boolean> {
     return this.withGit(async () => {
       const t = this.store.getTask(taskId);
-      if (!t.repo || !t.branch) return;
+      if (!t.repo || !t.branch) return false;
       try {
         const base = t.base ?? (await currentBranch(t.repo));
         if (!t.base) this.store.mutateTask(taskId, (x) => (x.base = base));
         if ((await ensureWorktree(t.repo, t.workspace, t.branch, base)) === "created") {
           this.store.log(taskId, "info", `Made branch ${t.branch} from ${base}, in its own worktree.`);
+          return true;
         }
+        return false;
       } catch (err) {
         throw new Error(`Couldn't set up the git worktree: ${(err as Error).message}`);
       }
     });
+  }
+
+  /** Install a new worktree's dependencies, so the agent can build and test straight away. A failure doesn't stop the run. */
+  private async setUp(taskId: string, signal: AbortSignal): Promise<void> {
+    const t = this.store.getTask(taskId);
+    const command = chooseCommand(this.store.settings.setupCommand, detectCommands(t.workspace).setup);
+    if (!command || signal.aborted) return;
+    this.store.log(taskId, "info", `Installing dependencies: ${command}`);
+    const r = await runCommand(command, t.workspace, { signal });
+    if (signal.aborted || !this.findTask(taskId)) return;
+    if (r.ok) this.store.log(taskId, "info", `Installed in ${seconds(r.ms)}.`);
+    else {
+      this.store.log(taskId, "output", tail(r.output, 25));
+      this.store.log(taskId, "error", `${command} ${r.timedOut ? "timed out" : "failed"}. The agent carries on and can fix it.`);
+    }
+  }
+
+  /** The tests to run on a card's folder after its build, if there are any. */
+  private checkCommandFor(t: Task): string | undefined {
+    return chooseCommand(this.store.settings.checkCommand, detectCommands(t.workspace).check);
+  }
+
+  /**
+   * Run the project's tests on the card's folder before anyone reviews it. Failing tests go straight back
+   * to the builder with the output, a couple of times; after that the card goes to review with the failure shown.
+   */
+  private async runChecks(taskId: string, command: string, result: RunResult): Promise<void> {
+    const ctl = new AbortController();
+    this.checking.set(taskId, ctl);
+    const workspace = this.store.getTask(taskId).workspace;
+    this.store.mutateTask(taskId, (t) => {
+      t.checks = { command, state: "running", at: new Date().toISOString() };
+      if (result.sessionId) t.sessionId = result.sessionId;
+      t.feedback = undefined;
+    });
+    this.store.log(taskId, "info", `Running the tests: ${command}`);
+    const r = await runCommand(command, workspace, { signal: ctl.signal });
+    if (this.checking.get(taskId) === ctl) this.checking.delete(taskId);
+    if (!this.findTask(taskId)) return;
+    if (ctl.signal.aborted) {
+      this.store.mutateTask(taskId, (t) => (t.checks = undefined));
+      return;
+    }
+    const at = new Date().toISOString();
+    if (r.ok) {
+      this.store.mutateTask(taskId, (t) => {
+        t.checks = { command, state: "passed", at, ms: r.ms };
+        t.checkFixes = 0;
+      });
+      this.store.log(taskId, "result", `Tests passed: ${command} (${seconds(r.ms)}).`);
+      this.afterBuild(taskId, result);
+      this.tick();
+      return;
+    }
+    const out = tail(r.output, 60);
+    this.store.mutateTask(taskId, (t) => (t.checks = { command, state: "failed", at, ms: r.ms, output: out }));
+    this.store.log(taskId, "output", out);
+    this.store.log(taskId, "error", `Tests failed: ${command} ${r.timedOut ? "timed out" : `exited with code ${r.code}`}.`);
+    const t = this.store.getTask(taskId);
+    if ((t.checkFixes ?? 0) < MAX_CHECK_FIXES && t.sessionId) {
+      this.store.mutateTask(taskId, (x) => {
+        x.checkFixes = (x.checkFixes ?? 0) + 1;
+        x.feedback = `After you finished, the board ran \`${command}\` in your folder and it failed${r.timedOut ? " (it timed out)" : ""}. Find and fix the cause in the code (don't weaken or skip tests), run it yourself until it passes, then commit.\n\nThe end of its output:\n\`\`\`\n${tail(out, 40)}\n\`\`\``;
+        x.status = "todo";
+        x.needsReview = false;
+      });
+      this.store.log(taskId, "info", "Sent back to the builder to make the tests pass.");
+    } else {
+      this.store.log(taskId, "info", `The tests still fail after ${MAX_CHECK_FIXES} tries. On to review, with the failure shown.`);
+      this.afterBuild(taskId, result);
+    }
+    this.tick();
+  }
+
+  private stopChecks(taskId: string): void {
+    const ctl = this.checking.get(taskId);
+    if (!ctl) return;
+    this.checking.delete(taskId);
+    ctl.abort();
   }
 
   /** A Done git card no longer needs its worktree folder. The branch stays (and its pull request). */
@@ -417,6 +513,20 @@ export class Factory {
   private finishBuild(taskId: string, result: RunResult): void {
     const cancelled = this.closeRun(taskId, result);
     if (cancelled) return; // whoever cancelled already moved the card
+    const task = this.store.getTask(taskId);
+    const split = this.store.tasks().some((c) => c.parentId === taskId && c.status !== "done");
+    const command = result.ok && !split ? this.checkCommandFor(task) : undefined;
+    if (!command) return this.afterBuild(taskId, result);
+    const done = this.runChecks(taskId, command, result).catch((err: unknown) => {
+      this.store.log(taskId, "error", `Couldn't run the tests: ${(err as Error).message}`);
+      if (this.findTask(taskId)) this.afterBuild(taskId, result);
+    });
+    this.checkRuns.add(done);
+    void done.finally(() => this.checkRuns.delete(done));
+  }
+
+  /** Where a card goes after its build (and its tests): wait for its subtasks, or on to review. */
+  private afterBuild(taskId: string, result: RunResult): void {
     const reviews = this.store.getTask(taskId).runs.filter((r) => r.kind === "review").length;
     const open = this.store.tasks().filter((c) => c.parentId === taskId && c.status !== "done");
     this.store.mutateTask(taskId, (task) => {
@@ -775,6 +885,7 @@ export class Factory {
   }
 
   private cancelRun(taskId: string): Promise<void> | undefined {
+    this.stopChecks(taskId);
     const r = this.runFor(taskId);
     if (!r) return undefined;
     r.controller.abort();
@@ -787,6 +898,7 @@ export class Factory {
     if (status === "in_progress" && task.status !== "in_progress") {
       throw new Error("Cards move to In progress when an agent picks them up. Put it in To do instead.");
     }
+    this.stopChecks(id);
     const running = this.runFor(id);
     if (running) {
       this.store.mutateTask(id, (t) => {
@@ -808,7 +920,7 @@ export class Factory {
 
   /** Review -> Done, by a person. */
   async approve(id: string): Promise<Task> {
-    if (this.runFor(id)) await this.cancelRun(id);
+    await this.cancelRun(id);
     const t = this.store.mutateTask(id, (task) => {
       task.status = "done";
       task.needsReview = false;
@@ -823,7 +935,7 @@ export class Factory {
   /** Review -> To do, with notes the builder gets on its next run. */
   async sendBack(id: string, notes: string): Promise<Task> {
     if (!notes.trim()) throw new Error("Say what should change");
-    if (this.runFor(id)) await this.cancelRun(id);
+    await this.cancelRun(id);
     const t = this.store.mutateTask(id, (task) => {
       task.feedback = notes.trim();
       task.status = "todo";
@@ -874,6 +986,11 @@ export class Factory {
 
   /** Stop a running card and put it in Review, so it is not picked up again straight away. */
   async cancel(id: string): Promise<void> {
+    if (this.checking.has(id)) {
+      await this.moveTask(id, "review");
+      this.store.log(id, "info", "Stopped the tests and moved it to Review.");
+      return;
+    }
     const r = this.runFor(id);
     if (!r) return;
     await this.moveTask(id, "review");
@@ -916,4 +1033,8 @@ function clampInt(v: unknown, fallback: number, min: number, max: number, name: 
   const n = Number(v);
   if (!Number.isFinite(n)) throw new Error(`${name} must be a number`);
   return Math.min(max, Math.max(min, Math.round(n)));
+}
+
+function seconds(ms: number): string {
+  return ms < 60_000 ? `${Math.max(1, Math.round(ms / 1000))}s` : `${Math.floor(ms / 60_000)}m ${Math.round((ms % 60_000) / 1000)}s`;
 }

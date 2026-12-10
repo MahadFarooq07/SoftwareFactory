@@ -226,6 +226,10 @@ export function startServer(opts) {
                     patch.autoApprove = msg.autoApprove;
                 if (msg.autoMerge !== undefined)
                     patch.autoMerge = msg.autoMerge;
+                if (msg.setupCommand !== undefined)
+                    patch.setupCommand = msg.setupCommand.trim() || undefined;
+                if (msg.checkCommand !== undefined)
+                    patch.checkCommand = msg.checkCommand.trim() || undefined;
                 if (msg.repoPath !== undefined) {
                     const dir = msg.repoPath.trim();
                     if (!dir) {

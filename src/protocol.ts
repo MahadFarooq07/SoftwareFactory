@@ -33,7 +33,7 @@ export type ClientMessage =
   | { type: "addSkill"; agentId: string; fileName: string; content: string }
   | { type: "removeSkill"; agentId: string; name: string }
   | { type: "getSkill"; agentId: string; name: string }
-  | { type: "updateSettings"; workspaceRoot?: string; permissionMode?: Settings["permissionMode"]; autoApprove?: boolean; autoMerge?: boolean; repoPath?: string; baseBranch?: string };
+  | { type: "updateSettings"; workspaceRoot?: string; permissionMode?: Settings["permissionMode"]; autoApprove?: boolean; autoMerge?: boolean; repoPath?: string; baseBranch?: string; setupCommand?: string; checkCommand?: string };
 
 /** Every client message carries an id, echoed back in its ack. */
 export type ClientEnvelope = ClientMessage & { id: string };
@@ -189,6 +189,8 @@ export function parseClientMessage(raw: string): ClientEnvelope {
         autoApprove: o.autoApprove as boolean | undefined,
         autoMerge: o.autoMerge as boolean | undefined,
         repoPath: str(o, "repoPath", false, 1000),
+        setupCommand: str(o, "setupCommand", false, 500),
+        checkCommand: str(o, "checkCommand", false, 500),
         baseBranch: str(o, "baseBranch", false, 200),
       };
     }

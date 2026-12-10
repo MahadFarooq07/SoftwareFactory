@@ -57,7 +57,7 @@ Both ways run the same thing: there's nothing to build, so it starts in a few se
 | Column | What's going on |
 | --- | --- |
 | **To do** | Waiting for a free builder agent. |
-| **In progress** | A builder is working on it. Big cards get split into subtasks, and the parent waits for them. |
+| **In progress** | A builder is working on it. Big cards get split into subtasks, and the parent waits for them. When the builder finishes, the board runs the project's tests itself; if they fail, the card goes straight back to the builder with the output. |
 | **Review** | A reviewer agent checks the work. It approves it or sends it back with notes, and the builder fixes it. |
 | **Done** | You approved it (or turn on auto-approve in Settings). |
 
@@ -72,7 +72,7 @@ The card also shows its subtasks, the review notes, and its pull request.
 
 Open **Settings** and set **Git repository** to a folder on your computer. Then every card:
 
-- gets its own branch (`sf/<card-name>`) in its own folder, so several agents can work at once without clashing,
+- gets its own branch (`sf/<card-name>`) in its own folder, with its dependencies installed, so several agents can work at once without clashing,
 - is reviewed by reading its diff,
 - ends with a pull request on GitHub, if the [GitHub CLI](https://cli.github.com) (`gh`) is installed and signed in.
 
@@ -83,6 +83,8 @@ The board then keeps an eye on each pull request:
 - if checks fail, the card goes back to its builder with what failed, to fix and push again (twice at most, then it's over to you);
 - when the pull request is merged, the card moves to Done;
 - turn on **Merge a card's pull request when the card is Done and its checks pass** in Settings and the board merges it for you.
+
+The board finds the test and install commands itself (`npm test`, `cargo test`, `go test`, `pytest`, `make test`; `npm ci` and friends). Set your own under **Tests** in Settings, or type `none` to skip.
 
 ## Proof of the work
 

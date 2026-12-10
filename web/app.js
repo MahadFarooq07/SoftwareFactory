@@ -460,9 +460,11 @@ function statusOf(/** @type {any} */ t) {
       const subtasks = kids.length && blockers.every((/** @type {any} */ b) => b.parentId === t.id);
       return { tone: "violet", icon: "link", text: `Waiting on ${plural(blockers.length, subtasks ? "subtask" : "card")}` };
     }
+    if (t.feedback && t.checks?.state === "failed") return { tone: "amber", icon: "rotate", text: "Tests failed. Fixing next" };
     if (t.feedback) return { tone: "amber", icon: "rotate", text: t.review?.verdict === "changes" ? `Changes asked by ${reviewer}` : "Going again with new notes" };
     return { tone: "gray", icon: "s_todo", text: "Up next" };
   }
+  if (t.status === "in_progress" && !t.agentId && t.checks?.state === "running") return { tone: "blue", spin: true, text: "Running the tests" };
   if (t.status === "in_progress") return { tone: "blue", spin: true, text: kids.length && !blockers.length ? "Integrating" : "Building", who: agent?.name };
   if (t.status === "review") {
     if (t.agentId) return { tone: "blue", icon: "eye", text: "Reviewing", who: agent?.name };
@@ -855,6 +857,9 @@ function nextStep(/** @type {any} */ t) {
   const reviewers = state.agents.some((a) => a.duties?.includes("review") && !a.paused);
   const askReviewer = reviewers ? btn("quiet", "eye", "Ask a reviewer", () => act({ type: "requestReview", taskId: t.id })) : null;
   const toChanges = btn("secondary", "message", "Request changes", () => /** @type {HTMLElement|null} */ (document.querySelector(".sendback textarea"))?.focus());
+  if (t.status === "in_progress" && !t.agentId && t.checks?.state === "running") {
+    return { text: `The board is running the tests (${t.checks.command}). If they pass, the card goes to review; if not, back to its builder with the output.`, actions: [btn("secondary", "stop", "Stop", () => act({ type: "cancel", taskId: t.id }))] };
+  }
   if (t.status === "in_progress") {
     return { text: `${agent?.name ?? "An agent"} is building this. Type in the terminal below to steer it while it works.`, actions: [btn("secondary", "stop", "Stop", () => act({ type: "cancel", taskId: t.id }))] };
   }
@@ -1041,6 +1046,18 @@ function renderDrawer() {
                       : t.prShots?.commentId
                         ? h("span", { class: "hint" }, `Shows ${plural(t.prShots.count, "screenshot")}`)
                         : null,
+                  ),
+                )
+              : []),
+            ...(t.checks
+              ? prop(
+                  "Tests",
+                  h(
+                    "span",
+                    { class: "pr-prop" },
+                    h("span", { class: `test-state ${t.checks.state}` }, svg(t.checks.state === "passed" ? "check" : t.checks.state === "failed" ? "x" : "dot", "ico sm"), t.checks.state === "running" ? "Running" : t.checks.state === "passed" ? "Passed" : "Failed"),
+                    h("code", {}, t.checks.command),
+                    h("span", { class: "hint" }, ago(t.checks.at)),
                   ),
                 )
               : []),
@@ -1417,6 +1434,8 @@ settingsForm.addEventListener("submit", async (e) => {
     autoMerge: f.get("autoMerge") === "on",
     repoPath: String(f.get("repoPath") ?? ""),
     baseBranch: String(f.get("baseBranch") ?? ""),
+    setupCommand: String(f.get("setupCommand") ?? ""),
+    checkCommand: String(f.get("checkCommand") ?? ""),
   });
   if (ok) {
     settingsDialog.close();
@@ -1448,6 +1467,8 @@ $("#open-settings").addEventListener("click", () => {
   /** @type {HTMLInputElement} */ (settingsForm.elements.namedItem("autoMerge")).checked = Boolean(state.settings.autoMerge);
   /** @type {HTMLInputElement} */ (settingsForm.elements.namedItem("repoPath")).value = state.settings.repoPath ?? "";
   /** @type {HTMLInputElement} */ (settingsForm.elements.namedItem("baseBranch")).value = state.settings.baseBranch ?? "";
+  /** @type {HTMLInputElement} */ (settingsForm.elements.namedItem("setupCommand")).value = state.settings.setupCommand ?? "";
+  /** @type {HTMLInputElement} */ (settingsForm.elements.namedItem("checkCommand")).value = state.settings.checkCommand ?? "";
   renderThemes();
   settingsDialog.showModal();
 });

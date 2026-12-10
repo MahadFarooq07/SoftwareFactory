@@ -143,6 +143,8 @@ export function parseClientMessage(raw) {
                 autoApprove: o.autoApprove,
                 autoMerge: o.autoMerge,
                 repoPath: str(o, "repoPath", false, 1000),
+                setupCommand: str(o, "setupCommand", false, 500),
+                checkCommand: str(o, "checkCommand", false, 500),
                 baseBranch: str(o, "baseBranch", false, 200),
             };
         }

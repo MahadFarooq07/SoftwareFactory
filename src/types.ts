@@ -71,6 +71,10 @@ export interface Task {
   prUrl?: string;
   /** What the board last saw on that pull request. */
   pr?: { number?: number; state: "open" | "merged" | "closed"; checks: "none" | "pending" | "passing" | "failing"; failing?: string[]; checkedAt: string; mergeError?: string };
+  /** The last time the board ran the project's tests on this card's folder, after a build. */
+  checks?: { command: string; state: "running" | "passed" | "failed"; at: string; ms?: number; output?: string };
+  /** How many times the builder was sent back because those tests failed. */
+  checkFixes?: number;
   /** The screenshots comment the board keeps on the pull request: how many images it shows. */
   prShots?: { commentId?: number; count: number; error?: string };
   /** How many times the builder was sent back because the pull request's checks failed. */
@@ -134,6 +138,10 @@ export interface Settings {
   repoPath?: string;
   /** Branch new cards start from. Empty means whatever the repository has checked out. */
   baseBranch?: string;
+  /** Installs dependencies in each new worktree. Empty: detect it (npm ci and friends). "none": skip. */
+  setupCommand?: string;
+  /** Runs the tests after each build, before review. Empty: detect it (npm test, cargo test, ...). "none": skip. */
+  checkCommand?: string;
 }
 
 export interface BoardState {

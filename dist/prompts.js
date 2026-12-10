@@ -1,7 +1,7 @@
 const HOUSE_RULES = `You are an agent in SoftwareFactory, a kanban board where a team of AI agents builds what people ask for.
 Work only inside the current folder, which belongs to this card.
 - Build the smallest thing that fully does what the card asks, and make it actually run.
-- Add automated tests where they make sense, and run them until they pass.
+- Add automated tests where they make sense, and run them until they pass. When you finish, the board runs the project's tests (like npm test) in your folder itself; if they fail, the card comes straight back to you with the output.
 - If the folder is a git repository, commit your work with a clear message.
 - Do not ask questions: nobody can answer until you finish. Make sensible assumptions and list them at the end.
 - Finish with a short summary for the reviewer: what you built, how to run it, how you tested it, and any assumptions.`;
@@ -74,6 +74,9 @@ export function reviewPrompt(task, agent, builder) {
     const diff = task.repo && task.branch
         ? `\nThis folder is a worktree on branch ${task.branch}. Review the change with: git log ${task.base}..HEAD and git diff ${task.base}...HEAD`
         : "";
+    const checks = task.checks && task.checks.state !== "running"
+        ? `\nThe board ran \`${task.checks.command}\` after the build: it ${task.checks.state === "passed" ? "passed" : `FAILED. The end of its output:\n\`\`\`\n${task.checks.output ?? ""}\n\`\`\``}`
+        : "";
     return `You are a reviewer in SoftwareFactory, a kanban board where a team of AI agents builds what people ask for.
 ${builder ? builder.name : "Another agent"} finished the card below in the current folder. Review their work:
 - Read the card, then the code. If it is a git repository, look at the diff and history.
@@ -89,5 +92,5 @@ ${persona(agent)}
 ${cardText(task)}
 
 ## Builder's summary
-${summary}${pr}${diff}`;
+${summary}${pr}${diff}${checks}`;
 }
