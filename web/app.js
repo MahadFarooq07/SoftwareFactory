@@ -74,6 +74,9 @@ const ICON = /** @type {Record<string, string>} */ ({
   moon: '<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/>',
   monitor: '<rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/>',
   user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
+  image: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.1-3.1a2 2 0 0 0-2.8 0L6 21"/>',
+  left: '<path d="m15 18-6-6 6-6"/>',
+  right: '<path d="m9 18 6-6-6-6"/>',
   dot: '<circle cx="12" cy="12" r="4" fill="currentColor" stroke="none"/>',
   // Column status marks, Linear style: empty, half, dot and done.
   s_todo: '<circle cx="12" cy="12" r="8" stroke-dasharray="3.2 3"/>',
@@ -513,6 +516,92 @@ function prBadge(/** @type {any} */ t) {
   return h("span", { class: `pr-badge ${cls}`, title }, svg("pr", "ico sm"), num, mark ? svg(mark, "ico sm state") : null);
 }
 
+/** Where the board serves a card's screenshot. Same token as the WebSocket. */
+const shotSrc = (/** @type {any} */ t, /** @type {any} */ s) => `/api/shots/${encodeURIComponent(t.id)}/${encodeURIComponent(s.file)}?token=${encodeURIComponent(token ?? "")}`;
+
+/** The newest screenshot, on top of the card like a Trello cover. */
+function cover(/** @type {any} */ t) {
+  // Prefer the newest wide one: a phone-width shot makes a poor cover.
+  const s = [...(t.shots ?? [])].reverse().find((/** @type {any} */ x) => !x.width || x.width >= 800) ?? t.shots?.at(-1);
+  if (!s) return null;
+  return h("div", { class: "card-cover" }, h("img", { src: shotSrc(t, s), alt: s.caption, loading: "lazy", decoding: "async", draggable: "false" }));
+}
+
+/** The card's screenshots as a grid; each opens in the viewer. */
+function shotGrid(/** @type {any} */ t) {
+  const shots = t.shots ?? [];
+  if (!shots.length) return null;
+  return h(
+    "section",
+    { class: "section" },
+    h("h3", {}, "Screenshots", h("span", { class: "right" }, plural(shots.length, "image"))),
+    h(
+      "div",
+      { class: "shots" },
+      shots.map((/** @type {any} */ s, /** @type {number} */ i) =>
+        h(
+          "button",
+          { type: "button", class: "shot", title: s.caption, onclick: () => openShot(t.id, i) },
+          h("span", { class: "shot-img" }, h("img", { src: shotSrc(t, s), alt: "", loading: "lazy", decoding: "async" })),
+          h("span", { class: "shot-cap" }, s.caption),
+          h("span", { class: "shot-meta" }, [agentById(s.agentId)?.name, s.width ? `${s.width}px wide` : null, ago(s.at)].filter(Boolean).join(" · ")),
+        ),
+      ),
+    ),
+  );
+}
+
+// ------------------------------------------------------------------ screenshot viewer
+
+const shotDialog = /** @type {HTMLDialogElement} */ ($("#shot-viewer"));
+let shotAt = { taskId: "", index: 0 };
+
+function openShot(/** @type {string} */ taskId, /** @type {number} */ index) {
+  shotAt = { taskId, index };
+  renderShot();
+  if (!shotDialog.open) shotDialog.showModal();
+}
+
+function renderShot() {
+  const t = taskById(shotAt.taskId);
+  const shots = t?.shots ?? [];
+  if (!t || !shots.length) return shotDialog.open && shotDialog.close();
+  shotAt.index = Math.max(0, Math.min(shotAt.index, shots.length - 1));
+  const s = shots[shotAt.index];
+  const step = (/** @type {number} */ d) => {
+    shotAt.index = (shotAt.index + d + shots.length) % shots.length;
+    renderShot();
+  };
+  const many = shots.length > 1;
+  $("#shot-body").replaceChildren(
+    h(
+      "div",
+      { class: "viewer-head" },
+      h("div", { class: "viewer-title" }, h("b", {}, s.caption), h("span", { class: "hint" }, [agentById(s.agentId)?.name, s.width && s.height ? `${s.width}×${s.height}` : null, ago(s.at), many ? `${shotAt.index + 1} of ${shots.length}` : null].filter(Boolean).join(" · "))),
+      h("a", { class: "icon-btn", href: shotSrc(t, s), target: "_blank", rel: "noopener noreferrer", title: "Open full size", "aria-label": "Open full size" }, svg("external")),
+      h("button", { type: "button", class: "icon-btn", title: "Close (Esc)", "aria-label": "Close", onclick: () => shotDialog.close() }, svg("x")),
+    ),
+    h(
+      "div",
+      { class: "viewer-stage" },
+      many ? h("button", { type: "button", class: "icon-btn nav nav-prev", title: "Previous (←)", "aria-label": "Previous screenshot", onclick: () => step(-1) }, svg("left")) : null,
+      h("img", { src: shotSrc(t, s), alt: s.caption }),
+      many ? h("button", { type: "button", class: "icon-btn nav nav-next", title: "Next (→)", "aria-label": "Next screenshot", onclick: () => step(1) }, svg("right")) : null,
+    ),
+    s.url ? h("div", { class: "viewer-foot" }, h("span", { class: "hint" }, "Page: "), h("code", {}, s.url)) : null,
+  );
+}
+
+shotDialog.addEventListener("keydown", (e) => {
+  const t = taskById(shotAt.taskId);
+  const n = t?.shots?.length ?? 0;
+  if (n < 2 || (e.key !== "ArrowLeft" && e.key !== "ArrowRight")) return;
+  e.preventDefault();
+  shotAt.index = (shotAt.index + (e.key === "ArrowRight" ? 1 : -1) + n) % n;
+  renderShot();
+});
+shotDialog.addEventListener("click", (e) => e.target === shotDialog && shotDialog.close());
+
 function card(/** @type {any} */ t) {
   const st = statusOf(t);
   const agent = agentById(t.agentId) ?? agentById(t.runs.at(-1)?.agentId);
@@ -537,6 +626,7 @@ function card(/** @type {any} */ t) {
       },
       ondragend: () => el.classList.remove("dragging"),
     },
+    cover(t),
     h(
       "div",
       { class: "card-status" },
@@ -551,6 +641,7 @@ function card(/** @type {any} */ t) {
       prBadge(t),
       kids.length ? h("span", { class: "meta-i", title: "Subtasks done" }, svg("list", "ico sm"), `${kids.filter((/** @type {any} */ k) => k.status === "done").length}/${kids.length}`) : null,
       t.parentId ? h("span", { class: "meta-i", title: `Part of: ${taskById(t.parentId)?.title ?? "another card"}` }, svg("link", "ico sm"), "Subtask") : null,
+      t.shots?.length ? h("span", { class: "meta-i", title: plural(t.shots.length, "screenshot") }, svg("image", "ico sm"), String(t.shots.length)) : null,
       t.description ? h("span", { class: "meta-i", title: "Has details" }, svg("text", "ico sm")) : null,
       t.logCount ? h("span", { class: "meta-i", title: `${t.logCount} lines in its terminal` }, svg("terminal", "ico sm"), String(t.logCount)) : null,
       h("span", { class: "spacer" }),
@@ -918,6 +1009,7 @@ function renderDrawer() {
         h(
           "div",
           { class: "back-main" },
+          shotGrid(t) ?? "",
           summary ?? "",
           h(
             "section",

@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { Canvas } from "./png.ts";
 
 /** Image types a card can show. SVG is left out on purpose: it can carry scripts. */
 export const IMAGE_TYPES = { png: "image/png", jpg: "image/jpeg", gif: "image/gif", webp: "image/webp" } as const;
@@ -180,4 +181,49 @@ export function checkShotUrl(raw: string): string {
   }
   if (!["http:", "https:", "file:"].includes(url.protocol)) throw new Error("url must start with http://, https:// or file://");
   return url.href;
+}
+
+/**
+ * For demo mode on a computer without Chrome: draws a wireframe of a page instead of loading it,
+ * so the board still shows what screenshots look like.
+ */
+export class SketchShooter implements Shooter {
+  unavailable(): string | undefined {
+    return undefined;
+  }
+
+  async shoot(opts: { url: string; width: number; height: number }): Promise<Buffer> {
+    const { width: w, height: h } = opts;
+    let hash = 0;
+    for (const ch of opts.url) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0;
+    const accents: Array<[number, number, number]> = [[79, 70, 229], [13, 148, 136], [219, 39, 119], [234, 88, 12], [37, 99, 235]];
+    const accent = accents[hash % accents.length]!;
+    const ink: [number, number, number] = [30, 34, 45];
+    const soft: [number, number, number] = [226, 230, 238];
+    const c = new Canvas(w, h, [248, 249, 252]);
+    const pad = Math.max(20, Math.round(w * 0.06));
+    c.rect(0, 0, w, 56, [255, 255, 255]);
+    c.rect(0, 56, w, 1, soft);
+    c.rect(pad, 20, 90, 16, accent);
+    if (w > 600) for (let i = 0; i < 3; i++) c.rect(w - pad - 70 - i * 90, 24, 60, 8, soft);
+    const col = Math.min(w - pad * 2, 560);
+    const x = w > 900 ? pad : (w - col) / 2;
+    c.rect(x, 100, Math.min(col, 420), 26, ink);
+    c.rect(x, 140, Math.min(col, 300), 26, ink);
+    for (let i = 0; i < 3; i++) c.rect(x, 190 + i * 18, col - i * 60, 8, [160, 166, 180]);
+    for (let i = 0; i < 2; i++) {
+      c.rect(x, 270 + i * 70, 80, 8, [120, 126, 140]);
+      c.rect(x, 286 + i * 70, col, 40, [255, 255, 255]);
+      c.frame(x, 286 + i * 70, col, 40, soft, 2);
+    }
+    c.rect(x, 430, 150, 42, accent);
+    if (w > 900) {
+      const px = x + col + pad;
+      c.rect(px, 100, w - px - pad, Math.min(372, h - 140), [255, 255, 255]);
+      c.frame(px, 100, w - px - pad, Math.min(372, h - 140), soft, 2);
+      c.rect(px + 24, 124, (w - px - pad) * 0.5, 14, accent);
+      for (let i = 0; i < 6; i++) c.rect(px + 24, 160 + i * 34, (w - px - pad - 48) * (0.9 - (i % 3) * 0.2), 10, soft);
+    }
+    return c.png();
+  }
 }

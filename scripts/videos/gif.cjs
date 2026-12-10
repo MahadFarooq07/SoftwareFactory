@@ -1,4 +1,4 @@
-// Records the README GIF: the board in demo mode, agents splitting, building and reviewing cards.
+// Records the README GIF: the board in demo mode, agents splitting, building, screenshotting and reviewing cards.
 // Needs Playwright and ffmpeg. Usage: node scripts/videos/gif.cjs  ->  docs/demo.gif
 const { chromium } = require("playwright");
 const { spawn, execSync } = require("child_process");
@@ -35,11 +35,18 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     await add("Build a signup API and a signup page");
     await sleep(800);
     await add("Add dark mode");
-    await sleep(14000);
+    await page.locator(".card", { hasText: "Add dark mode" }).locator(".card-cover img").waitFor({ timeout: 60000 });
+    await sleep(2500);
     await page.locator(".card", { hasText: "Add dark mode" }).click();
-    await sleep(5000);
+    await sleep(2500);
+    await page.locator(".shot").first().click();
+    await sleep(2500);
+    await page.keyboard.press("ArrowRight");
+    await sleep(2500);
     await page.keyboard.press("Escape");
-    await sleep(9000);
+    await sleep(600);
+    await page.keyboard.press("Escape");
+    await sleep(7000);
     await page.locator(".view.you").click();
     await sleep(2500);
     await page.locator(".view.all").click();

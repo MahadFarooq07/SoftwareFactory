@@ -15,7 +15,7 @@ import { SkillLibrary } from "./skills.js";
 import { Store } from "./store.js";
 import { DemoPrClient, GhPrClient } from "./prs.js";
 import { TerminalHub } from "./terminals.js";
-import { BrowserShooter, findBrowser, ShotStore } from "./shots.js";
+import { BrowserShooter, findBrowser, ShotStore, SketchShooter } from "./shots.js";
 const here = path.dirname(fileURLToPath(import.meta.url));
 const pkgRoot = path.resolve(here, "..");
 const HELP = `SoftwareFactory: a kanban board where AI agents build your tasks with Claude Code.
@@ -212,7 +212,8 @@ async function main() {
         prs: values.demo ? new DemoPrClient() : new GhPrClient(),
         prPollMs: values.demo ? 3000 : 60_000,
         shots: new ShotStore(path.join(home, "shots")),
-        shooter: new BrowserShooter(),
+        // Demo boards still show screenshots without Chrome: they draw a sketch of the page instead.
+        shooter: values.demo && !findBrowser() ? new SketchShooter() : new BrowserShooter(),
     });
     demo?.attach((t, action, args) => factory.agentAction(t, action, args));
     const token = loadToken(home);
