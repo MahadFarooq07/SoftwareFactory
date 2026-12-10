@@ -1036,6 +1036,11 @@ function renderDrawer() {
                     h("a", { href: t.prUrl, target: "_blank", rel: "noopener noreferrer", class: "pr-link" }, prBadge(t)),
                     t.pr?.failing?.length ? h("span", { class: "hint" }, `Failing: ${t.pr.failing.join(", ")}`) : null,
                     t.pr?.mergeError ? h("span", { class: "hint" }, `Couldn't merge: ${t.pr.mergeError}`) : null,
+                    t.prShots?.error
+                      ? h("span", { class: "hint" }, `Screenshots not shown on it: ${t.prShots.error}`)
+                      : t.prShots?.commentId
+                        ? h("span", { class: "hint" }, `Shows ${plural(t.prShots.count, "screenshot")}`)
+                        : null,
                   ),
                 )
               : []),

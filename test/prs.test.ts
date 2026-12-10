@@ -98,3 +98,83 @@ describe("Factory pull request tracking", () => {
     expect(prs.merged).toEqual([]);
   });
 });
+
+describe("screenshots on pull requests", () => {
+  it("are committed to their own branch on the remote, leaving the checkout alone", async () => {
+    const { execFileSync } = await import("node:child_process");
+    const { mkdtempSync, writeFileSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const path = await import("node:path");
+    const { pushShots, SHOTS_BRANCH } = await import("../src/prs.ts");
+    const g = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
+    const root = mkdtempSync(path.join(tmpdir(), "sf-prshots-"));
+    const remote = path.join(root, "remote.git");
+    const repo = path.join(root, "repo");
+    g(root, "init", "--quiet", "--bare", remote);
+    g(root, "init", "--quiet", repo);
+    g(repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "--quiet", "--allow-empty", "-m", "start");
+    g(repo, "remote", "add", "origin", remote);
+    const img = path.join(root, "a.png");
+    writeFileSync(img, "png bytes");
+    const head = g(repo, "rev-parse", "HEAD");
+
+    const first = await pushShots(repo, "card1", [{ path: img, name: "a.png", caption: "A" }]);
+    expect(g(remote, "rev-parse", SHOTS_BRANCH)).toBe(first);
+    expect(g(remote, "ls-tree", "-r", "--name-only", SHOTS_BRANCH)).toBe("card1/a.png");
+    expect(g(repo, "rev-parse", "HEAD")).toBe(head);
+    expect(g(repo, "status", "--porcelain")).toBe("");
+
+    writeFileSync(path.join(root, "b.png"), "more bytes");
+    const second = await pushShots(repo, "card2", [{ path: path.join(root, "b.png"), name: "b.png", caption: "B" }]);
+    expect(g(remote, "ls-tree", "-r", "--name-only", SHOTS_BRANCH).split("\n")).toEqual(["card1/a.png", "card2/b.png"]);
+    expect(g(remote, "rev-parse", `${SHOTS_BRANCH}~1`)).toBe(first);
+    // Nothing new: no new commit.
+    expect(await pushShots(repo, "card2", [{ path: path.join(root, "b.png"), name: "b.png", caption: "B" }])).toBe(second);
+  });
+
+  it("are shown in one comment with their captions", async () => {
+    const { shotsComment, parsePrUrl } = await import("../src/prs.ts");
+    expect(parsePrUrl("https://github.com/acme/shop/pull/12")).toEqual({ owner: "acme", repo: "shop", number: 12 });
+    expect(parsePrUrl("https://example.com/demo/pull/1")).toBeUndefined();
+    const body = shotsComment("acme", "shop", "abc123", "card1", [
+      { path: "/x/a.png", name: "a.png", caption: "Signup page, on a laptop" },
+      { path: "/x/b.png", name: "b.png", caption: "Signup page, on a phone" },
+    ]);
+    expect(body).toContain("**Signup page, on a laptop**");
+    expect(body).toContain('src="https://github.com/acme/shop/blob/abc123/card1/a.png?raw=true"');
+    expect(body).toContain('width="320"');
+  });
+
+  it("are posted once per new screenshot, then the same comment is updated", async () => {
+    const { mkdtempSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const path = await import("node:path");
+    const { ShotStore } = await import("../src/shots.ts");
+    const { Canvas } = await import("../src/png.ts");
+    const posts: Array<{ count: number; commentId?: number }> = [];
+    const prs: PrClient = {
+      view: async () => open("pending"),
+      merge: async () => undefined,
+      postShots: async (_u, _r, _c, shots, commentId) => {
+        posts.push({ count: shots.length, commentId });
+        return 42;
+      },
+    };
+    const store = Store.open(undefined, { ...settings });
+    const shots = new ShotStore(mkdtempSync(path.join(tmpdir(), "sf-s-")));
+    const factory = new Factory(store, new FakeRunner(), undefined, { prs, shots });
+    const t = factory.createTask({ title: "Signup page" });
+    const add = () => {
+      const saved = shots.save(t.id, new Canvas(4, 4).png());
+      store.mutateTask(t.id, (x) => (x.shots = [...(x.shots ?? []), { id: saved.file, file: saved.file, caption: "Signup", at: new Date().toISOString() }]));
+    };
+    store.mutateTask(t.id, (x) => ((x.status = "review"), (x.prUrl = "https://github.com/o/r/pull/7"), (x.repo = "/repo")));
+    add();
+    await factory.checkPrs();
+    await factory.checkPrs();
+    add();
+    await factory.checkPrs();
+    expect(posts).toEqual([{ count: 1, commentId: undefined }, { count: 2, commentId: 42 }]);
+    expect(store.getTask(t.id).prShots).toEqual({ commentId: 42, count: 2 });
+  });
+});

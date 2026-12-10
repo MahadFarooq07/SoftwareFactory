@@ -78,6 +78,7 @@ Open **Settings** and set **Git repository** to a folder on your computer. Then 
 
 The board then keeps an eye on each pull request:
 
+- the card's screenshots go on the pull request too, in one comment the board keeps up to date (the images live on a separate `softwarefactory-screenshots` branch, away from your code);
 - the card shows its checks: running, passing or failing;
 - if checks fail, the card goes back to its builder with what failed, to fix and push again (twice at most, then it's over to you);
 - when the pull request is merged, the card moves to Done;
