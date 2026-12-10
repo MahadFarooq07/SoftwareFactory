@@ -178,3 +178,88 @@ describe("screenshots on pull requests", () => {
     expect(store.getTask(t.id).prShots).toEqual({ commentId: 42, count: 2 });
   });
 });
+
+describe("people's feedback on pull requests", () => {
+  it("reads reviews, comments and line comments, and knows thanks from work", async () => {
+    const { parsePrView, actionable } = await import("../src/prs.ts");
+    const s = parsePrView(
+      JSON.stringify({
+        number: 4,
+        state: "OPEN",
+        mergeable: "CONFLICTING",
+        reviews: [{ id: "R1", author: { login: "ana" }, body: "", state: "CHANGES_REQUESTED", submittedAt: "2026-01-02T00:00:00Z" }],
+        comments: [{ id: "IC_x", url: "https://github.com/o/r/pull/4#issuecomment-991", author: { login: "bo" }, body: "LGTM!", createdAt: "2026-01-01T00:00:00Z" }],
+      }),
+      [{ id: 55, user: { login: "cy" }, body: "Use a constant here", path: "src/a.ts", line: 12, created_at: "2026-01-03T00:00:00Z" }],
+    );
+    expect(s.conflict).toBe(true);
+    expect(s.feedback!.map((f) => [f.kind, f.id, f.author])).toEqual([
+      ["comment", "991", "bo"],
+      ["review", "R1", "ana"],
+      ["line", "55", "cy"],
+    ]);
+    expect(s.feedback!.map(actionable)).toEqual([false, true, true]);
+  });
+
+  function withFeedback(status: PrStatus) {
+    const store = Store.open(undefined, { ...settings });
+    const prs = new FakePrs(status);
+    const factory = new Factory(store, new FakeRunner(), undefined, { prs });
+    const t = factory.createTask({ title: "Signup page" });
+    store.mutateTask(t.id, (x) => {
+      x.status = "review";
+      x.sessionId = "s1";
+      x.base = "main";
+      x.prUrl = "https://github.com/o/r/pull/7";
+      x.prSeenAt = "2026-01-01T00:00:00Z";
+      x.prShots = { commentId: 900, count: 2 };
+    });
+    return { store, factory, prs, t };
+  }
+
+  it("sends new comments back to the builder, ignoring thanks and the board's own screenshots comment", async () => {
+    const { store, factory, t } = withFeedback({
+      ...open("passing"),
+      feedback: [
+        { id: "1", author: "ana", body: "Old note", at: "2025-12-31T00:00:00Z", kind: "comment" },
+        { id: "900", author: "me", body: "### Screenshots", at: "2026-01-02T00:00:00Z", kind: "comment" },
+        { id: "2", author: "bo", body: "Thanks!", at: "2026-01-02T00:00:00Z", kind: "comment" },
+        { id: "3", author: "cy", body: "The button overlaps the footer on phones", path: "web/signup.css", line: 40, at: "2026-01-03T00:00:00Z", kind: "line" },
+      ],
+    });
+    await factory.checkPrs();
+    const after = store.getTask(t.id);
+    expect(after.status).toBe("todo");
+    expect(after.feedback).toContain("@cy on web/signup.css line 40: The button overlaps the footer on phones");
+    expect(after.feedback).not.toContain("Old note");
+    expect(after.feedback).not.toContain("Screenshots");
+    expect(after.feedback).not.toContain("Thanks");
+    expect(after.prSeenAt).toBe("2026-01-03T00:00:00Z");
+
+    // Seen: nothing new, nothing happens.
+    store.mutateTask(t.id, (x) => ((x.status = "review"), (x.feedback = undefined)));
+    await factory.checkPrs();
+    expect(store.getTask(t.id).status).toBe("review");
+  });
+
+  it("sends merge conflicts back once", async () => {
+    const { store, factory, prs, t } = withFeedback({ ...open("passing"), conflict: true, feedback: [] });
+    await factory.checkPrs();
+    expect(store.getTask(t.id).status).toBe("todo");
+    expect(store.getTask(t.id).feedback).toContain("git merge origin/main");
+    store.mutateTask(t.id, (x) => ((x.status = "review"), (x.feedback = undefined)));
+    await factory.checkPrs();
+    expect(store.getTask(t.id).status).toBe("review");
+    prs.status = { ...open("passing"), feedback: [] };
+    await factory.checkPrs();
+    expect(store.getTask(t.id).prConflictSent).toBeUndefined();
+  });
+
+  it("starts listening from the first look when it doesn't know when the PR was opened", async () => {
+    const { store, factory, t } = withFeedback({ ...open("passing"), feedback: [{ id: "1", author: "ana", body: "Please rename this", at: "2026-01-05T00:00:00Z", kind: "comment" }] });
+    store.mutateTask(t.id, (x) => (x.prSeenAt = undefined));
+    await factory.checkPrs();
+    expect(store.getTask(t.id).status).toBe("review");
+    expect(store.getTask(t.id).prSeenAt).toBeDefined();
+  });
+});

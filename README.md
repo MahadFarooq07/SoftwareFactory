@@ -81,6 +81,7 @@ The board then keeps an eye on each pull request:
 - the card's screenshots go on the pull request too, in one comment the board keeps up to date (the images live on a separate `softwarefactory-screenshots` branch, away from your code);
 - the card shows its checks: running, passing or failing;
 - if checks fail, the card goes back to its builder with what failed, to fix and push again (twice at most, then it's over to you);
+- comment on the pull request or request changes on GitHub, and the card goes back to its builder with your comments (line comments included), which it fixes and pushes; merge conflicts go back the same way;
 - when the pull request is merged, the card moves to Done;
 - turn on **Merge a card's pull request when the card is Done and its checks pass** in Settings and the board merges it for you.
 

@@ -3,6 +3,34 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { git } from "./git.js";
+/** Short thanks and approvals that need no work. */
+const NO_WORK = /^\s*(lgtm|looks good( to me)?|ship it|thanks?( you)?|thx|nice( work)?|great( work)?|approved?|:\+1:|👍|🎉|🚀)[\s.!]*$/i;
+/** Feedback that asks for something: changes requested, or a comment with words that aren't just thanks. */
+export function actionable(f) {
+    return Boolean(f.changesRequested) || (f.body.trim().length > 0 && !NO_WORK.test(f.body));
+}
+/** Reviews, comments and line comments from `gh pr view --json` and the REST line comments, oldest first. */
+export function parseFeedback(raw, lines = []) {
+    const out = [];
+    for (const r of raw.reviews ?? []) {
+        if (!r.submittedAt)
+            continue;
+        out.push({ id: String(r.id ?? ""), author: r.author?.login ?? "someone", body: (r.body ?? "").trim(), at: r.submittedAt, kind: "review", ...(r.state === "CHANGES_REQUESTED" ? { changesRequested: true } : {}) });
+    }
+    for (const c of raw.comments ?? []) {
+        if (!c.createdAt)
+            continue;
+        const num = /issuecomment-(\d+)/.exec(c.url ?? "")?.[1];
+        out.push({ id: num ?? String(c.id ?? ""), author: c.author?.login ?? "someone", body: (c.body ?? "").trim(), at: c.createdAt, kind: "comment" });
+    }
+    for (const c of lines) {
+        if (!c.created_at)
+            continue;
+        const line = c.line ?? c.original_line ?? undefined;
+        out.push({ id: String(c.id ?? ""), author: c.user?.login ?? "someone", body: (c.body ?? "").trim(), at: c.created_at, kind: "line", ...(c.path ? { path: c.path } : {}), ...(line ? { line } : {}) });
+    }
+    return out.sort((a, b) => a.at.localeCompare(b.at));
+}
 /** The branch that holds screenshots for pull requests, apart from the code. */
 export const SHOTS_BRANCH = "softwarefactory-screenshots";
 /** Owner, repository and number of a GitHub pull request URL. */
@@ -70,13 +98,15 @@ export function summarizeChecks(rollup) {
     }
     return { checks: failing.length ? "failing" : pending ? "pending" : "passing", failing };
 }
-export function parsePrView(json) {
+export function parsePrView(json, lines = []) {
     const raw = JSON.parse(json);
     const state = (raw.state ?? "").toUpperCase();
     return {
         number: raw.number,
         state: state === "MERGED" ? "merged" : state === "CLOSED" ? "closed" : "open",
         ...summarizeChecks(raw.statusCheckRollup),
+        ...(raw.mergeable === "CONFLICTING" ? { conflict: true } : {}),
+        ...(raw.reviews || raw.comments || lines.length ? { feedback: parseFeedback(raw, lines) } : {}),
     };
 }
 function gh(args, cwd) {
@@ -92,7 +122,18 @@ function gh(args, cwd) {
 /** Pull requests through the GitHub CLI, signed in as the person running the board. */
 export class GhPrClient {
     async view(url, cwd) {
-        return parsePrView(await gh(["pr", "view", url, "--json", "number,state,statusCheckRollup"], cwd));
+        const json = await gh(["pr", "view", url, "--json", "number,state,statusCheckRollup,mergeable,reviews,comments"], cwd);
+        const pr = parsePrUrl(url);
+        let lines = [];
+        if (pr) {
+            try {
+                lines = JSON.parse(await gh(["api", `repos/${pr.owner}/${pr.repo}/pulls/${pr.number}/comments?per_page=100`], cwd));
+            }
+            catch {
+                lines = []; // line comments are a bonus
+            }
+        }
+        return parsePrView(json, lines);
     }
     async merge(url, cwd) {
         await gh(["pr", "merge", url, "--squash", "--delete-branch"], cwd);
