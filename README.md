@@ -8,10 +8,10 @@ You add a card. An agent picks it up, splits it into smaller cards if needed, bu
 
 ## Watch how it works
 
-| Getting started (45s) | Agents (45s) | Your own repo (30s) |
+| Getting started (1.5 min) | Agents (45s) | Your own repo (45s) |
 | --- | --- | --- |
 | [![Getting started](docs/videos/getting-started.png)](docs/videos/getting-started.mp4) | [![Agents](docs/videos/agents.png)](docs/videos/agents.mp4) | [![Your own repo](docs/videos/your-repo.png)](docs/videos/your-repo.mp4) |
-| Start it, add a card, watch agents split, build and review it, talk to an agent, approve. | Set an agent's model, abilities, persona and skills, then run it in its own terminal. | Point it at a git repo: every card gets its own branch and pull request, and the card follows its checks until it merges. |
+| Start it, add a card, watch agents split, build, screenshot and review it, talk to an agent, approve. | Set an agent's model, abilities, persona and skills, then run it in its own terminal. | Point it at a git repo, add your GitHub issues as cards: each gets its own branch and pull request, and the card follows its checks and comments until it merges. |
 
 ## Try it in 1 minute
 

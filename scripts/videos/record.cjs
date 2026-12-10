@@ -39,8 +39,6 @@ async function session(name, fn) {
   const title = (a, b) => page.evaluate(([x, y]) => window.title(x, y), [a, b]);
   const layout = async (full) => {
     await page.evaluate((f) => window.layout(f), full);
-    const frame = page.frames().find((f) => f.url().startsWith("http://127.0.0.1"));
-    await frame?.evaluate((z) => (document.documentElement.style.zoom = z), full ? "1.15" : "1").catch(() => {});
   };
   const type = (cmd) => page.evaluate((c) => window.term.type(c), cmd);
   try {
@@ -76,7 +74,7 @@ async function addCard(board, text) {
 
 const videos = {
   async "getting-started"(s) {
-    const { board, cap, title, layout } = s;
+    const { board, cap, title, layout, page } = s;
     await title("SoftwareFactory", "Getting started in one minute");
     await sleep(2500);
     await title();
@@ -102,11 +100,24 @@ const videos = {
     await sleep(4500);
     await board().locator(".term-input").blur();
     await board().locator(".card-back .close").click();
-    await cap("7. A reviewer agent checks the work", "It approves it, or sends it back with notes");
+    await cap("7. Agents show their work with screenshots", "On a laptop and a phone. The board also runs the tests before anyone reviews it");
+    const dark = board().locator(".card", { hasText: "Add dark mode" });
+    await dark.locator(".card-cover img").waitFor({ timeout: 30000 }).catch(() => {});
+    await sleep(1500);
+    await dark.click();
+    await sleep(1500);
+    await board().locator(".shot").first().click().catch(() => {});
+    await sleep(2500);
+    await page.keyboard.press("ArrowRight");
+    await sleep(2500);
+    await page.keyboard.press("Escape");
+    await sleep(400);
+    await page.keyboard.press("Escape");
+    await cap("8. A reviewer agent checks the work", "It approves it, or sends it back with notes");
     const approved = board().locator(".card", { hasText: "Approved by" }).first();
     await approved.waitFor({ timeout: 25000 }).catch(() => {});
     await sleep(1500);
-    await cap("8. Cards waiting on you get a colored edge", "Open one and press Approve. Needs you at the top lists them all");
+    await cap("9. Cards waiting on you get a colored edge", "Open one and press Approve. Needs you at the top lists them all");
     await approved.click().catch(() => {});
     await sleep(1500);
     await board().locator("button", { hasText: "Approve" }).first().click().catch(() => {});
@@ -177,6 +188,9 @@ const videos = {
     await sleep(1500);
     await cap("Add a card", "It gets its own branch and folder, so agents never clash");
     await addCard(board, "Add a contact form");
+    await sleep(1500);
+    await cap("Or add your GitHub issues as cards", "One click, or label them and they arrive by themselves");
+    await board().locator("[aria-label='Add open GitHub issues as cards']").click();
     await sleep(2500);
     await board().locator(".card", { hasText: "Add a contact form" }).click();
     await sleep(1200);
@@ -191,7 +205,7 @@ const videos = {
     await page.evaluate((s) => window.term.write(s), execSync(`git -C ${repo} branch`).toString());
     await sleep(4000);
     await layout(true);
-    await cap("The card follows its pull request", "Checks show on the card. Failing checks go back to the builder, and a merged PR moves the card to Done");
+    await cap("The card follows its pull request", "Failing checks and your PR comments go back to the builder; screenshots go on the PR; merged moves it to Done");
     await board().locator(".card", { hasText: "Add a contact form" }).locator(".pr-badge.ok").waitFor({ timeout: 60000 }).catch(() => {});
     await sleep(3000);
     await cap("Turn on auto-merge in Settings", "The board merges the PR once the card is Done and its checks pass");
