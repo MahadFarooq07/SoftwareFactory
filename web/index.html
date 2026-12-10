@@ -231,12 +231,17 @@
         <dt><kbd>/</kbd></dt><dd>Filter cards</dd>
         <dt><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd></dt><dd>Show all cards, cards that need you, cards being worked on</dd>
         <dt><kbd>Enter</kbd></dt><dd>Open the focused card</dd>
+        <dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>Previous and next screenshot, in the viewer</dd>
         <dt><kbd>Esc</kbd></dt><dd>Close the card or dialog</dd>
         <dt><kbd>?</kbd></dt><dd>This list</dd>
       </dl>
       </div>
       <div class="dialog-foot"><button class="btn primary" value="close">Got it</button></div>
     </form>
+  </dialog>
+
+  <dialog id="shot-viewer" class="viewer" aria-label="Screenshot">
+    <div id="shot-body"></div>
   </dialog>
 
   <div class="toasts" id="toasts" aria-live="polite"></div>

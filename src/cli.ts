@@ -16,7 +16,7 @@ import { SkillLibrary } from "./skills.ts";
 import { Store } from "./store.ts";
 import { DemoPrClient, GhPrClient } from "./prs.ts";
 import { TerminalHub } from "./terminals.ts";
-import { BrowserShooter, findBrowser, ShotStore } from "./shots.ts";
+import { BrowserShooter, findBrowser, ShotStore, SketchShooter } from "./shots.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const pkgRoot = path.resolve(here, "..");
@@ -217,7 +217,8 @@ async function main(): Promise<void> {
     prs: values.demo ? new DemoPrClient() : new GhPrClient(),
     prPollMs: values.demo ? 3000 : 60_000,
     shots: new ShotStore(path.join(home, "shots")),
-    shooter: new BrowserShooter(),
+    // Demo boards still show screenshots without Chrome: they draw a sketch of the page instead.
+    shooter: values.demo && !findBrowser() ? new SketchShooter() : new BrowserShooter(),
   });
   demo?.attach((t, action, args) => factory.agentAction(t, action, args));
   const token = loadToken(home);

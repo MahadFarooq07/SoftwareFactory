@@ -6,7 +6,7 @@ import { deflateSync } from "node:zlib";
 import { afterEach, describe, expect, it } from "vitest";
 import { Factory } from "../src/factory.ts";
 import { startServer, type RunningServer } from "../src/server.ts";
-import { BrowserShooter, checkShotUrl, findBrowser, imageType, pngSize, ShotStore, type Shooter } from "../src/shots.ts";
+import { BrowserShooter, checkShotUrl, findBrowser, imageType, pngSize, ShotStore, SketchShooter, type Shooter } from "../src/shots.ts";
 import { Store } from "../src/store.ts";
 import { ControlledRunner, settings } from "./helpers.ts";
 
@@ -83,6 +83,11 @@ describe("images", () => {
     expect(findBrowser({ SOFTWAREFACTORY_BROWSER: fake }, "linux")).toBe(fake);
     expect(findBrowser({ SOFTWAREFACTORY_BROWSER: "/nowhere/chrome" }, "linux")).toBeUndefined();
     expect(new BrowserShooter("").unavailable()).toMatch(/No Chrome/);
+  });
+
+  it("sketch a page for demo boards without a browser", async () => {
+    const bytes = await new SketchShooter().shoot({ url: "file:///demo/index.html", width: 390, height: 844 });
+    expect(pngSize(bytes)).toEqual({ width: 390, height: 844 });
   });
 
   const browser = findBrowser();

@@ -85,7 +85,9 @@ The board then keeps an eye on each pull request:
 
 ## Proof of the work
 
-When a card changes something people see, the agent starts it and takes screenshots with a headless copy of your Chrome, Edge or Chromium (at desktop and phone widths, before and after). It looks at each one itself and fixes anything that doesn't fit, and the screenshots are kept on the card. Reviewers check them too.
+When a card changes something people see, the agent starts it and takes screenshots with a headless copy of your Chrome, Edge or Chromium (at desktop and phone widths, before and after). It looks at each one itself and fixes anything that doesn't fit. Reviewers check them too.
+
+The newest screenshot shows on the card as its cover. Open the card to see them all, and click one to view it full size (use the arrow keys to flip through). Try it with `--demo`: the demo agents build a small page and screenshot it.
 
 ## Agents
 
