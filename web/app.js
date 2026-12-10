@@ -460,6 +460,8 @@ function statusOf(/** @type {any} */ t) {
       const subtasks = kids.length && blockers.every((/** @type {any} */ b) => b.parentId === t.id);
       return { tone: "violet", icon: "link", text: `Waiting on ${plural(blockers.length, subtasks ? "subtask" : "card")}` };
     }
+    if (t.feedback?.startsWith("New feedback on your pull request")) return { tone: "amber", icon: "message", text: "Comments on the PR. Fixing next" };
+    if (t.feedback?.startsWith("The pull request has merge conflicts")) return { tone: "amber", icon: "merge", text: "Merge conflict. Fixing next" };
     if (t.feedback && t.checks?.state === "failed") return { tone: "amber", icon: "rotate", text: "Tests failed. Fixing next" };
     if (t.feedback) return { tone: "amber", icon: "rotate", text: t.review?.verdict === "changes" ? `Changes asked by ${reviewer}` : "Going again with new notes" };
     return { tone: "gray", icon: "s_todo", text: "Up next" };
@@ -1040,6 +1042,7 @@ function renderDrawer() {
                     { class: "pr-prop" },
                     h("a", { href: t.prUrl, target: "_blank", rel: "noopener noreferrer", class: "pr-link" }, prBadge(t)),
                     t.pr?.failing?.length ? h("span", { class: "hint" }, `Failing: ${t.pr.failing.join(", ")}`) : null,
+                    t.pr?.conflict ? h("span", { class: "hint" }, "Has merge conflicts") : null,
                     t.pr?.mergeError ? h("span", { class: "hint" }, `Couldn't merge: ${t.pr.mergeError}`) : null,
                     t.prShots?.error
                       ? h("span", { class: "hint" }, `Screenshots not shown on it: ${t.prShots.error}`)

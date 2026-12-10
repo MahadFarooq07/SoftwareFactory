@@ -6,6 +6,7 @@ import { currentBranch, ensureWorktree, removeWorktree } from "./git.js";
 import { chooseCommand, detectCommands, runCommand, tail } from "./checks.js";
 import { feedbackPrompt, reviewPrompt, taskPrompt } from "./prompts.js";
 import { DEFAULT_LIMIT_WAIT_MS, LIMIT_ERROR, limitResetsAt } from "./limits.js";
+import { actionable } from "./prs.js";
 import { checkShotUrl, MAX_SHOTS_PER_CARD, pngSize } from "./shots.js";
 import { CAPABILITY_TOOLS, COLUMN_TITLES } from "./types.js";
 /** After this many automatic reviews of one card, a person decides. Stops endless ping-pong. */
@@ -615,7 +616,7 @@ export class Factory {
         const before = this.store.getTask(taskId).pr;
         const label = s.number ? ` #${s.number}` : "";
         this.store.mutateTask(taskId, (t) => {
-            t.pr = { number: s.number, state: s.state, checks: s.checks, failing: s.failing.length ? s.failing : undefined, checkedAt: new Date().toISOString(), mergeError: before?.mergeError };
+            t.pr = { number: s.number, state: s.state, checks: s.checks, failing: s.failing.length ? s.failing : undefined, checkedAt: new Date().toISOString(), mergeError: before?.mergeError, ...(s.conflict ? { conflict: true } : {}) };
         });
         if (s.state === "merged") {
             this.store.log(taskId, "result", `Pull request${label} was merged.`);
@@ -635,12 +636,57 @@ export class Factory {
             this.store.log(taskId, "info", `Pull request${label} was closed without merging.`);
             return;
         }
+        if (this.prFeedback(taskId, s))
+            return;
         if (s.checks === before?.checks)
             return;
         if (s.checks === "passing" && before)
             this.store.log(taskId, "result", "Checks passed on the pull request.");
         if (s.checks === "failing")
             this.checksFailed(taskId, s.failing);
+    }
+    /**
+     * People's reviews and comments on the pull request, and merge conflicts, go back to the builder:
+     * it continues its session, changes the code and pushes to the same branch. True if the card was sent back.
+     */
+    prFeedback(taskId, s) {
+        if (!s.conflict && this.store.getTask(taskId).prConflictSent)
+            this.store.mutateTask(taskId, (x) => (x.prConflictSent = undefined));
+        const t = this.store.getTask(taskId);
+        if (!t.prSeenAt) {
+            // Start listening from now: older comments were there before the board looked.
+            this.store.mutateTask(taskId, (x) => (x.prSeenAt = new Date().toISOString()));
+            return false;
+        }
+        // Only finished cards go back; a card being worked on picks it up once it lands in Review again.
+        if (this.runFor(taskId) || this.checking.has(taskId) || (t.status !== "review" && t.status !== "done"))
+            return false;
+        const own = t.prShots?.commentId ? String(t.prShots.commentId) : undefined;
+        const fresh = (s.feedback ?? []).filter((f) => f.at > t.prSeenAt && f.id !== own && actionable(f));
+        const conflict = Boolean(s.conflict && !t.prConflictSent);
+        if (!fresh.length && !conflict)
+            return false;
+        const parts = [];
+        if (fresh.length)
+            parts.push(`New feedback on your pull request ${t.prUrl}:\n\n${fresh.map(describeFeedback).join("\n\n")}`);
+        if (conflict)
+            parts.push(`The pull request has merge conflicts with ${t.base ?? "its base branch"}. Run git fetch origin, then git merge origin/${t.base ?? "<base>"}, resolve each conflict keeping what both sides meant, run the tests, and commit.`);
+        if (s.checks === "failing")
+            parts.push(`Its checks are failing too: ${s.failing.join(", ") || "some checks"}. Run gh pr checks ${t.prUrl} and fix them.`);
+        parts.push("Address every point, then commit and push to the same branch so the pull request updates. If you disagree with a comment, explain why in a reply on the pull request (gh pr comment).");
+        this.store.mutateTask(taskId, (x) => {
+            x.prSeenAt = fresh.at(-1)?.at ?? x.prSeenAt;
+            if (conflict)
+                x.prConflictSent = true;
+            x.feedback = parts.join("\n\n");
+            x.status = "todo";
+            x.needsReview = false;
+        });
+        const who = [...new Set(fresh.map((f) => `@${f.author}`))].join(", ");
+        this.store.log(taskId, "user", fresh.length ? `${who} on the pull request:\n${fresh.map((f) => f.body || "Changes requested.").join("\n")}` : "The pull request has merge conflicts.");
+        this.store.log(taskId, "info", "Sent back to the builder to update the pull request.");
+        this.tick();
+        return true;
     }
     /** Failing checks go back to the builder with what failed, a couple of times, then to you. */
     checksFailed(taskId, failing) {
@@ -772,7 +818,11 @@ export class Factory {
                 const url = text("url");
                 if (!/^https?:\/\//.test(url))
                     throw new Error("url must start with http");
-                this.store.mutateTask(r.taskId, (t) => (t.prUrl = url));
+                this.store.mutateTask(r.taskId, (t) => {
+                    if (t.prUrl !== url)
+                        t.prSeenAt = new Date().toISOString();
+                    t.prUrl = url;
+                });
                 this.store.log(r.taskId, "info", `${me.name} opened a pull request: ${url}`);
                 void this.checkPrs();
                 return { ok: true };
@@ -1025,4 +1075,8 @@ function clampInt(v, fallback, min, max, name) {
 }
 function seconds(ms) {
     return ms < 60_000 ? `${Math.max(1, Math.round(ms / 1000))}s` : `${Math.floor(ms / 60_000)}m ${Math.round((ms % 60_000) / 1000)}s`;
+}
+function describeFeedback(f) {
+    const where = f.kind === "line" && f.path ? ` on ${f.path}${f.line ? ` line ${f.line}` : ""}` : f.kind === "review" ? (f.changesRequested ? " (review, changes requested)" : " (review)") : "";
+    return `- @${f.author}${where}: ${f.body || "Requested changes."}`;
 }

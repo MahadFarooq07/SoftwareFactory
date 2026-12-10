@@ -70,7 +70,11 @@ export interface Task {
   /** Pull request for this card's work, if the agent opened one. */
   prUrl?: string;
   /** What the board last saw on that pull request. */
-  pr?: { number?: number; state: "open" | "merged" | "closed"; checks: "none" | "pending" | "passing" | "failing"; failing?: string[]; checkedAt: string; mergeError?: string };
+  pr?: { number?: number; state: "open" | "merged" | "closed"; checks: "none" | "pending" | "passing" | "failing"; failing?: string[]; checkedAt: string; mergeError?: string; conflict?: boolean };
+  /** Reviews and comments on the pull request up to this time have been handled. */
+  prSeenAt?: string;
+  /** The builder was sent back for the pull request's merge conflicts; cleared once they are gone. */
+  prConflictSent?: boolean;
   /** The last time the board ran the project's tests on this card's folder, after a build. */
   checks?: { command: string; state: "running" | "passed" | "failed"; at: string; ms?: number; output?: string };
   /** How many times the builder was sent back because those tests failed. */
