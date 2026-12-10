@@ -1,4 +1,8 @@
 import { execFile } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { git } from "./git.ts";
 
 /** How a pull request's checks stand overall. */
 export type Checks = "none" | "pending" | "passing" | "failing";
@@ -11,10 +15,76 @@ export interface PrStatus {
   failing: string[];
 }
 
+/** A screenshot to show on a pull request. */
+export interface PrShot {
+  /** Full path of the image on this computer. */
+  path: string;
+  /** File name to store it under. */
+  name: string;
+  caption: string;
+}
+
 /** Reads and merges pull requests. The board uses the GitHub CLI; tests and demo mode pass their own. */
 export interface PrClient {
   view(url: string, cwd?: string): Promise<PrStatus>;
   merge(url: string, cwd?: string): Promise<void>;
+  /**
+   * Show a card's screenshots on its pull request, in one comment the board keeps up to date.
+   * Returns the comment's id. Leave out where pull requests can't show images.
+   */
+  postShots?(url: string, repo: string, cardId: string, shots: PrShot[], commentId?: number): Promise<number>;
+}
+
+/** The branch that holds screenshots for pull requests, apart from the code. */
+export const SHOTS_BRANCH = "softwarefactory-screenshots";
+
+/** Owner, repository and number of a GitHub pull request URL. */
+export function parsePrUrl(url: string): { owner: string; repo: string; number: number } | undefined {
+  const m = /^https:\/\/github\.com\/([\w.-]+)\/([\w.-]+)\/pull\/(\d+)/.exec(url);
+  return m ? { owner: m[1]!, repo: m[2]!, number: Number(m[3]) } : undefined;
+}
+
+const BOARD_AUTHOR = { GIT_AUTHOR_NAME: "SoftwareFactory", GIT_AUTHOR_EMAIL: "softwarefactory@localhost", GIT_COMMITTER_NAME: "SoftwareFactory", GIT_COMMITTER_EMAIL: "softwarefactory@localhost" };
+
+/**
+ * Commit images to the screenshots branch and push it, without touching any checkout:
+ * the commit is built with a throwaway index. Returns the pushed commit.
+ */
+export async function pushShots(repo: string, cardId: string, shots: PrShot[], remote = "origin"): Promise<string> {
+  let parent: string | undefined;
+  try {
+    await git(repo, ["fetch", "--quiet", remote, `refs/heads/${SHOTS_BRANCH}`]);
+    parent = await git(repo, ["rev-parse", "FETCH_HEAD"]);
+  } catch {
+    parent = undefined; // the branch doesn't exist yet
+  }
+  const dir = mkdtempSync(path.join(tmpdir(), "sf-index-"));
+  const env = { ...BOARD_AUTHOR, GIT_INDEX_FILE: path.join(dir, "index") };
+  try {
+    if (parent) await git(repo, ["read-tree", parent], env);
+    for (const s of shots) {
+      const blob = await git(repo, ["hash-object", "-w", s.path]);
+      await git(repo, ["update-index", "--add", "--cacheinfo", `100644,${blob},${cardId}/${s.name}`], env);
+    }
+    const tree = await git(repo, ["write-tree"], env);
+    if (parent && (await git(repo, ["rev-parse", `${parent}^{tree}`])) === tree) return parent;
+    const commit = await git(repo, ["commit-tree", tree, ...(parent ? ["-p", parent] : []), "-m", `Screenshots for card ${cardId}`], env);
+    await git(repo, ["push", "--quiet", remote, `${commit}:refs/heads/${SHOTS_BRANCH}`]);
+    return commit;
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+/** The comment the board keeps on a pull request: every screenshot with its caption. */
+export function shotsComment(owner: string, repo: string, commit: string, cardId: string, shots: PrShot[]): string {
+  const lines = ["### Screenshots", "", `Taken by the agents while they built this (${shots.length}), so you can see it without running it.`, ""];
+  for (const s of shots) {
+    const url = `https://github.com/${owner}/${repo}/blob/${commit}/${cardId}/${s.name}?raw=true`;
+    const caption = s.caption.replace(/[\r\n]+/g, " ").replace(/[[\]]/g, "");
+    lines.push(`**${caption}**`, "", `<img src="${url}" alt="${caption.replace(/"/g, "&quot;")}" width="${/phone|390|mobile/i.test(caption) ? 320 : 720}">`, "");
+  }
+  return lines.join("\n");
 }
 
 interface RollupItem {
@@ -68,6 +138,22 @@ export class GhPrClient implements PrClient {
   async merge(url: string, cwd?: string): Promise<void> {
     await gh(["pr", "merge", url, "--squash", "--delete-branch"], cwd);
   }
+
+  async postShots(url: string, repo: string, cardId: string, shots: PrShot[], commentId?: number): Promise<number> {
+    const pr = parsePrUrl(url);
+    if (!pr) throw new Error("Only GitHub pull requests can show screenshots");
+    const commit = await pushShots(repo, cardId, shots);
+    const body = shotsComment(pr.owner, pr.repo, commit, cardId, shots);
+    if (commentId) {
+      try {
+        await gh(["api", "-X", "PATCH", `repos/${pr.owner}/${pr.repo}/issues/comments/${commentId}`, "-f", `body=${body}`], repo);
+        return commentId;
+      } catch {
+        /* deleted: post a new one */
+      }
+    }
+    return Number((await gh(["api", `repos/${pr.owner}/${pr.repo}/issues/${pr.number}/comments`, "-f", `body=${body}`, "--jq", ".id"], repo)).trim());
+  }
 }
 
 /** Pretend pull requests for demo mode: checks run for a moment, then pass. Merging just marks them merged. */
@@ -85,5 +171,9 @@ export class DemoPrClient implements PrClient {
 
   async merge(url: string): Promise<void> {
     this.merged.add(url);
+  }
+
+  async postShots(_url: string, _repo: string, _cardId: string, _shots: PrShot[], commentId?: number): Promise<number> {
+    return commentId ?? 1;
   }
 }

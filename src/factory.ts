@@ -498,8 +498,31 @@ export class Factory {
       }
       if (!this.findTask(t.id)) continue;
       this.applyPr(t.id, status);
+      if (status.state === "open") await this.postShots(t.id, prs);
       const now = this.store.getTask(t.id);
       if (this.shouldMerge(now)) await this.mergePr(t.id, prs);
+    }
+  }
+
+  /** Keep the pull request's screenshots comment in step with the card's screenshots. */
+  private async postShots(taskId: string, prs: PrClient): Promise<void> {
+    const t = this.store.getTask(taskId);
+    const shots = t.shots ?? [];
+    const store = this.opts.shots;
+    if (!prs.postShots || !store || !shots.length || !t.prUrl || (!t.repo && !this.demo)) return;
+    if (t.prShots?.count === shots.length) return; // up to date, or failed for this set already
+    const files = shots.slice(-20).flatMap((s) => {
+      const p = store.path(t.id, s.file);
+      return p ? [{ path: p, name: s.file, caption: s.caption }] : [];
+    });
+    try {
+      const commentId = await prs.postShots(t.prUrl, t.repo ?? t.workspace, t.id, files, t.prShots?.commentId);
+      this.store.mutateTask(taskId, (x) => (x.prShots = { commentId, count: shots.length }));
+      this.store.log(taskId, "info", `Showed ${shots.length === 1 ? "the screenshot" : `${shots.length} screenshots`} on the pull request.`);
+    } catch (err) {
+      const msg = (err as Error).message.split("\n")[0]!.slice(0, 300);
+      this.store.mutateTask(taskId, (x) => (x.prShots = { commentId: x.prShots?.commentId, count: shots.length, error: msg }));
+      this.store.log(taskId, "error", `Couldn't put the screenshots on the pull request: ${msg}`);
     }
   }
 
@@ -715,6 +738,7 @@ export class Factory {
     const shot: Shot = { id: saved.file.replace(/\.\w+$/, ""), file: saved.file, caption: caption.slice(0, 300), ...(url ? { url } : {}), ...size, agentId: agent.id, at: new Date().toISOString() };
     this.store.mutateTask(taskId, (t) => (t.shots = [...(t.shots ?? []), shot]));
     this.store.log(taskId, "info", `${agent.name} attached a screenshot: ${shot.caption}`, agent.id);
+    if (this.store.getTask(taskId).prUrl) void this.checkPrs();
     return {
       attached: shot.id,
       file: saved.path,

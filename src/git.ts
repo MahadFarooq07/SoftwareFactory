@@ -3,9 +3,9 @@ import { existsSync, mkdirSync } from "node:fs";
 import path from "node:path";
 
 /** Run git without a shell. Resolves stdout, rejects with git's own message. */
-export function git(cwd: string, args: string[]): Promise<string> {
+export function git(cwd: string, args: string[], env?: NodeJS.ProcessEnv): Promise<string> {
   return new Promise((resolve, reject) => {
-    execFile("git", args, { cwd, windowsHide: true, maxBuffer: 10_000_000 }, (err, stdout, stderr) => {
+    execFile("git", args, { cwd, windowsHide: true, maxBuffer: 10_000_000, env: env ? { ...process.env, ...env } : undefined }, (err, stdout, stderr) => {
       if (err) reject(new Error((stderr || err.message).trim()));
       else resolve(stdout.trim());
     });

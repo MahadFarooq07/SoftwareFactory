@@ -71,6 +71,8 @@ export interface Task {
   prUrl?: string;
   /** What the board last saw on that pull request. */
   pr?: { number?: number; state: "open" | "merged" | "closed"; checks: "none" | "pending" | "passing" | "failing"; failing?: string[]; checkedAt: string; mergeError?: string };
+  /** The screenshots comment the board keeps on the pull request: how many images it shows. */
+  prShots?: { commentId?: number; count: number; error?: string };
   /** How many times the builder was sent back because the pull request's checks failed. */
   ciFixes?: number;
   /** Git repository this card works in, through its own worktree. */
