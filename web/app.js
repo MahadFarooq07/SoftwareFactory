@@ -74,6 +74,7 @@ const ICON = /** @type {Record<string, string>} */ ({
   moon: '<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/>',
   monitor: '<rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/>',
   user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
+  issue: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2" fill="currentColor"/>',
   image: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.1-3.1a2 2 0 0 0-2.8 0L6 21"/>',
   left: '<path d="m15 18-6-6 6-6"/>',
   right: '<path d="m9 18 6-6-6-6"/>',
@@ -426,7 +427,16 @@ function renderBoard() {
           svg(`s_${col.id}`, `status-ico s-${col.id}`),
           h("span", {}, col.title),
           h("span", { class: "count" }, String(tasks.length)),
-          col.id === "todo" ? h("button", { class: "icon-btn", title: "New task with details (N)", "aria-label": "New task with details", onclick: () => openNewTask() }, svg("plus")) : null,
+          col.id === "todo"
+            ? h(
+                "span",
+                { class: "col-actions" },
+                state.settings.repoPath || state.claude?.demo
+                  ? h("button", { class: "icon-btn", title: "Add open GitHub issues as cards", "aria-label": "Add open GitHub issues as cards", onclick: importIssues }, svg("issue"))
+                  : null,
+                h("button", { class: "icon-btn", title: "New task with details (N)", "aria-label": "New task with details", onclick: () => openNewTask() }, svg("plus")),
+              )
+            : null,
         ),
         cards,
         col.id === "todo" ? composer() : null,
@@ -435,6 +445,12 @@ function renderBoard() {
       return column;
     }),
   );
+}
+
+async function importIssues() {
+  toast("Looking for open GitHub issues…");
+  const r = await act({ type: "importIssues" });
+  if (r) toast(r.created ? `Added ${plural(r.created, "issue")} as ${r.created === 1 ? "a card" : "cards"}.` : "No new open issues.");
 }
 
 /** Cards this one waits for that are not Done yet. */
@@ -645,6 +661,7 @@ function card(/** @type {any} */ t) {
       prBadge(t),
       kids.length ? h("span", { class: "meta-i", title: "Subtasks done" }, svg("list", "ico sm"), `${kids.filter((/** @type {any} */ k) => k.status === "done").length}/${kids.length}`) : null,
       t.parentId ? h("span", { class: "meta-i", title: `Part of: ${taskById(t.parentId)?.title ?? "another card"}` }, svg("link", "ico sm"), "Subtask") : null,
+      t.issue ? h("span", { class: "meta-i", title: `From GitHub issue #${t.issue.number}` }, svg("issue", "ico sm"), `#${t.issue.number}`) : null,
       t.shots?.length ? h("span", { class: "meta-i", title: plural(t.shots.length, "screenshot") }, svg("image", "ico sm"), String(t.shots.length)) : null,
       t.description ? h("span", { class: "meta-i", title: "Has details" }, svg("text", "ico sm")) : null,
       t.logCount ? h("span", { class: "meta-i", title: `${t.logCount} lines in its terminal` }, svg("terminal", "ico sm"), String(t.logCount)) : null,
@@ -1052,6 +1069,7 @@ function renderDrawer() {
                   ),
                 )
               : []),
+            ...(t.issue ? prop("Issue", h("a", { href: t.issue.url, target: "_blank", rel: "noopener noreferrer", class: "pr-link" }, svg("issue", "ico sm"), ` #${t.issue.number}`)) : []),
             ...(t.checks
               ? prop(
                   "Tests",
@@ -1439,6 +1457,7 @@ settingsForm.addEventListener("submit", async (e) => {
     baseBranch: String(f.get("baseBranch") ?? ""),
     setupCommand: String(f.get("setupCommand") ?? ""),
     checkCommand: String(f.get("checkCommand") ?? ""),
+    issueLabel: String(f.get("issueLabel") ?? ""),
   });
   if (ok) {
     settingsDialog.close();
@@ -1472,6 +1491,7 @@ $("#open-settings").addEventListener("click", () => {
   /** @type {HTMLInputElement} */ (settingsForm.elements.namedItem("baseBranch")).value = state.settings.baseBranch ?? "";
   /** @type {HTMLInputElement} */ (settingsForm.elements.namedItem("setupCommand")).value = state.settings.setupCommand ?? "";
   /** @type {HTMLInputElement} */ (settingsForm.elements.namedItem("checkCommand")).value = state.settings.checkCommand ?? "";
+  /** @type {HTMLInputElement} */ (settingsForm.elements.namedItem("issueLabel")).value = state.settings.issueLabel ?? "";
   renderThemes();
   settingsDialog.showModal();
 });

@@ -16,6 +16,7 @@ import { SkillLibrary } from "./skills.ts";
 import { Store } from "./store.ts";
 import { DemoPrClient, GhPrClient } from "./prs.ts";
 import { TerminalHub } from "./terminals.ts";
+import { DemoIssueClient, GhIssueClient } from "./issues.ts";
 import { BrowserShooter, findBrowser, ShotStore, SketchShooter } from "./shots.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -216,6 +217,7 @@ async function main(): Promise<void> {
     demo: values.demo,
     prs: values.demo ? new DemoPrClient() : new GhPrClient(),
     prPollMs: values.demo ? 3000 : 60_000,
+    issues: values.demo ? new DemoIssueClient() : new GhIssueClient(),
     shots: new ShotStore(path.join(home, "shots")),
     // Demo boards still show screenshots without Chrome: they draw a sketch of the page instead.
     shooter: values.demo && !findBrowser() ? new SketchShooter() : new BrowserShooter(),

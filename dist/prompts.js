@@ -44,7 +44,7 @@ function gitText(task, subtasks) {
         lines.push(`- This is a subtask: don't push or open a pull request. The card it belongs to merges ${task.branch} into ${task.base} when it puts the pieces together.`);
     }
     else {
-        lines.push(`- When the work is done and committed, if the repository has a remote and the GitHub CLI (gh) works, push the branch (git push -u origin ${task.branch}) and open a pull request into ${task.base ?? "the base branch"} (gh pr create --base ${task.base ?? "<base>"} --head ${task.branch}), with a clear title and a description of what changed and how it was tested. Then record its URL with the card_set_pr board tool. If you can't push or open a PR, say why in your summary.`);
+        lines.push(...(task.issue ? [`- This card comes from GitHub issue #${task.issue.number} (${task.issue.url}). Put "Closes #${task.issue.number}" in the pull request description so merging it closes the issue.`] : []), `- When the work is done and committed, if the repository has a remote and the GitHub CLI (gh) works, push the branch (git push -u origin ${task.branch}) and open a pull request into ${task.base ?? "the base branch"} (gh pr create --base ${task.base ?? "<base>"} --head ${task.branch}), with a clear title and a description of what changed and how it was tested. Then record its URL with the card_set_pr board tool. If you can't push or open a PR, say why in your summary.`);
     }
     if (subtasks?.length) {
         lines.push(`- First merge each subtask's branch into ${task.branch}, resolving any conflicts:\n${subtasks.map((s) => `  git merge ${s.branch}`).join("\n")}`);

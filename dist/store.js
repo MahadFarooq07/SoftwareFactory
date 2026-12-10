@@ -134,6 +134,7 @@ export class Store extends EventEmitter {
             workspace,
             parentId: parent?.id,
             dependsOn,
+            ...(input.issue ? { issue: input.issue } : {}),
             ...git,
             runs: [],
             log: [],

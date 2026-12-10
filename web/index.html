@@ -191,6 +191,8 @@
           <label><span>Git repository <span class="opt">optional</span></span><input name="repoPath" placeholder="C:\code\my-app" autocomplete="off" /></label>
           <label>Base branch<input name="baseBranch" placeholder="Current branch of the repository" autocomplete="off" /></label>
           <p class="hint">With a repository, each card gets its own branch and worktree, so agents work in parallel. Builders push and open a pull request; reviewers read the diff.</p>
+          <label><span>Pick up GitHub issues labelled <span class="opt">optional</span></span><input name="issueLabel" placeholder="softwarefactory" autocomplete="off" spellcheck="false" /></label>
+          <p class="hint">Open issues with this label become cards by themselves, and their pull requests close them. Without a label, add issues with the button at the top of To do.</p>
           <label>Folders for cards without a repository<input name="workspaceRoot" autocomplete="off" /></label>
         </fieldset>
         <fieldset class="group">

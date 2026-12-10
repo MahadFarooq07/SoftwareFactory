@@ -89,6 +89,8 @@ export function parseClientMessage(raw) {
             return { id, type: "agentInvite", agentId: agentId() };
         case "resumeNow":
             return { id, type: "resumeNow" };
+        case "importIssues":
+            return { id, type: "importIssues" };
         case "message":
             return { id, type: "message", taskId: taskId(), text: str(o, "text", true, 20_000) };
         case "sendBack":
@@ -145,6 +147,7 @@ export function parseClientMessage(raw) {
                 repoPath: str(o, "repoPath", false, 1000),
                 setupCommand: str(o, "setupCommand", false, 500),
                 checkCommand: str(o, "checkCommand", false, 500),
+                issueLabel: str(o, "issueLabel", false, 100),
                 baseBranch: str(o, "baseBranch", false, 200),
             };
         }

@@ -187,6 +187,8 @@ export function startServer(opts) {
                 return toCard(await factory.approve(msg.taskId));
             case "agentInvite":
                 return factory.agentInvite(msg.agentId);
+            case "importIssues":
+                return { created: (await factory.importIssues()).length };
             case "resumeNow":
                 factory.resumeNow();
                 return { ok: true };
@@ -228,6 +230,8 @@ export function startServer(opts) {
                     patch.autoMerge = msg.autoMerge;
                 if (msg.setupCommand !== undefined)
                     patch.setupCommand = msg.setupCommand.trim() || undefined;
+                if (msg.issueLabel !== undefined)
+                    patch.issueLabel = msg.issueLabel.trim() || undefined;
                 if (msg.checkCommand !== undefined)
                     patch.checkCommand = msg.checkCommand.trim() || undefined;
                 if (msg.repoPath !== undefined) {
