@@ -45,6 +45,24 @@ export function startServer(opts) {
             await handleAgent(req, res);
             return;
         }
+        const shot = /^\/api\/shots\/([\w-]+)\/([\w.-]+)$/.exec(url.pathname);
+        if (shot) {
+            // Images on cards. The page passes its token in the query, like the WebSocket does.
+            const found = req.method === "GET" && tokenMatches(url.searchParams.get("token"), opts.token) ? factory.shots?.read(shot[1], shot[2]) : undefined;
+            if (!found) {
+                res.writeHead(404).end("Not found");
+                return;
+            }
+            res.writeHead(200, {
+                "content-type": found.type,
+                "cache-control": "private, max-age=31536000, immutable",
+                "x-content-type-options": "nosniff",
+                "content-security-policy": "default-src 'none'; sandbox",
+                "referrer-policy": "no-referrer",
+            });
+            res.end(found.bytes);
+            return;
+        }
         if (url.pathname === "/api/health") {
             res.writeHead(200, { "content-type": "application/json" });
             res.end(JSON.stringify({ ok: true, version: opts.version }));
@@ -93,7 +111,7 @@ export function startServer(opts) {
             if (typeof body.action !== "string")
                 throw new Error("action is required");
             const args = body.args && typeof body.args === "object" ? body.args : {};
-            reply(200, { ok: true, result: factory.agentAction(auth, body.action, args) });
+            reply(200, { ok: true, result: await factory.agentAction(auth, body.action, args) });
         }
         catch (err) {
             reply(400, { ok: false, error: err.message });

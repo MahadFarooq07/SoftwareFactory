@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { currentBranch, ensureWorktree, removeWorktree } from "./git.ts";
@@ -7,10 +7,11 @@ import type { AgentRunner, RunEvent, RunOptions, RunResult } from "./runner.ts";
 import { feedbackPrompt, reviewPrompt, taskPrompt } from "./prompts.ts";
 import { DEFAULT_LIMIT_WAIT_MS, LIMIT_ERROR, limitResetsAt } from "./limits.ts";
 import type { PrClient, PrStatus } from "./prs.ts";
+import { checkShotUrl, MAX_SHOTS_PER_CARD, pngSize, type Shooter, type ShotStore } from "./shots.ts";
 import type { SkillLibrary } from "./skills.ts";
 import type { TerminalHub } from "./terminals.ts";
 import type { Store } from "./store.ts";
-import type { Agent, AgentView, Duty, RunKind, Snapshot, Task, TaskStatus } from "./types.ts";
+import type { Agent, AgentView, Duty, RunKind, Shot, Snapshot, Task, TaskStatus } from "./types.ts";
 import { CAPABILITY_TOOLS, COLUMN_TITLES } from "./types.ts";
 
 /** After this many automatic reviews of one card, a person decides. Stops endless ping-pong. */
@@ -41,6 +42,10 @@ export interface FactoryOptions {
   prs?: PrClient;
   /** How often to look at open pull requests. */
   prPollMs?: number;
+  /** Where cards' screenshots are kept. Leave out to turn screenshots off. */
+  shots?: ShotStore;
+  /** Takes screenshots of pages for agents. */
+  shooter?: Shooter;
 }
 
 /**
@@ -76,6 +81,11 @@ export class Factory {
 
   get terminals(): TerminalHub | undefined {
     return this.opts.terminals;
+  }
+
+  /** Cards' screenshots, if the board keeps them. */
+  get shots(): ShotStore | undefined {
+    return this.opts.shots;
   }
 
   get demo(): boolean {
@@ -611,6 +621,7 @@ export class Factory {
           last_summary: t.runs.at(-1)?.summary,
           review: t.review,
           pr: t.prUrl,
+          screenshots: (t.shots ?? []).map((x) => ({ caption: x.caption, file: this.opts.shots?.path(t.id, x.file), url: x.url })),
           recent_log: t.log.slice(-15).map((l) => `${l.kind}: ${l.text}`),
         };
       }
@@ -653,6 +664,33 @@ export class Factory {
         void this.checkPrs();
         return { ok: true };
       }
+      case "card_screenshot": {
+        const url = checkShotUrl(text("url"));
+        const width = clampInt(args.width, 1280, 320, 2560, "width");
+        const height = clampInt(args.height, 800, 200, 4000, "height");
+        const { shots, shooter } = this.opts;
+        if (!shots || !shooter) throw new Error("Screenshots aren't available on this board.");
+        const why = shooter.unavailable();
+        if (why) throw new Error(why);
+        this.roomForShot(r.taskId);
+        const caption = text("caption");
+        return shooter.shoot({ url, width, height }).then((bytes) => this.attachShot(r.taskId, me, bytes, caption, url));
+      }
+      case "card_attach": {
+        const shots = this.opts.shots;
+        if (!shots) throw new Error("Screenshots aren't available on this board.");
+        const card = this.store.getTask(r.taskId);
+        const file = path.resolve(card.workspace, text("path"));
+        let size: number;
+        try {
+          size = statSync(file).size;
+        } catch {
+          throw new Error(`No file at ${file}`);
+        }
+        if (size > 10_000_000) throw new Error("Images can be at most 10 MB");
+        this.roomForShot(r.taskId);
+        return this.attachShot(r.taskId, me, readFileSync(file), text("caption"));
+      }
       case "review_approve":
       case "review_request_changes": {
         if (r.kind !== "review") throw new Error("Only a reviewer run can approve or request changes.");
@@ -663,6 +701,26 @@ export class Factory {
       default:
         throw new Error(`Unknown board action: ${action}`);
     }
+  }
+
+  private roomForShot(taskId: string): void {
+    if ((this.store.getTask(taskId).shots?.length ?? 0) >= MAX_SHOTS_PER_CARD) throw new Error(`A card holds at most ${MAX_SHOTS_PER_CARD} images.`);
+  }
+
+  /** Keep an image on the card as proof of the work, and tell the agent where it is so it can look at it. */
+  private attachShot(taskId: string, agent: Agent, bytes: Buffer, caption: string, url?: string) {
+    if (!this.findTask(taskId)) throw new Error("The card was deleted.");
+    const saved = this.opts.shots!.save(taskId, bytes);
+    const size = pngSize(bytes);
+    const shot: Shot = { id: saved.file.replace(/\.\w+$/, ""), file: saved.file, caption: caption.slice(0, 300), ...(url ? { url } : {}), ...size, agentId: agent.id, at: new Date().toISOString() };
+    this.store.mutateTask(taskId, (t) => (t.shots = [...(t.shots ?? []), shot]));
+    this.store.log(taskId, "info", `${agent.name} attached a screenshot: ${shot.caption}`, agent.id);
+    return {
+      attached: shot.id,
+      file: saved.path,
+      ...(size ? { width: size.width, height: size.height } : {}),
+      note: "Attached to the card. Read the file to look at it, and check that everything fits: nothing cut off, overlapping or out of place.",
+    };
   }
 
   // ---------------------------------------------------------------- actions the UI can take
@@ -801,6 +859,7 @@ export class Factory {
     this.store.getTask(id);
     const running = this.cancelRun(id);
     this.store.deleteTask(id);
+    this.opts.shots?.removeCard(id);
     await running;
     this.tick();
   }
@@ -826,4 +885,11 @@ export class Factory {
     this.skills?.removeAgent(id);
     this.tick();
   }
+}
+
+function clampInt(v: unknown, fallback: number, min: number, max: number, name: string): number {
+  if (v === undefined || v === null || v === "") return fallback;
+  const n = Number(v);
+  if (!Number.isFinite(n)) throw new Error(`${name} must be a number`);
+  return Math.min(max, Math.max(min, Math.round(n)));
 }

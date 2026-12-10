@@ -32,6 +32,20 @@ export interface RunRecord {
   costUsd?: number;
 }
 
+/** An image on a card: a screenshot an agent took, or an image file it attached. */
+export interface Shot {
+  id: string;
+  /** File name in the card's screenshot folder. */
+  file: string;
+  caption: string;
+  /** The page it shows, for screenshots. */
+  url?: string;
+  width?: number;
+  height?: number;
+  agentId?: string;
+  at: string;
+}
+
 export interface Task {
   id: string;
   title: string;
@@ -65,6 +79,8 @@ export interface Task {
   branch?: string;
   /** What the branch starts from and merges back into: the repo's base branch, or the parent card's branch. */
   base?: string;
+  /** Screenshots and images attached as proof of the work, oldest first. */
+  shots?: Shot[];
   runs: RunRecord[];
   log: LogEntry[];
   createdAt: string;

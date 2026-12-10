@@ -16,6 +16,7 @@ import { SkillLibrary } from "./skills.ts";
 import { Store } from "./store.ts";
 import { DemoPrClient, GhPrClient } from "./prs.ts";
 import { TerminalHub } from "./terminals.ts";
+import { BrowserShooter, findBrowser, ShotStore } from "./shots.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const pkgRoot = path.resolve(here, "..");
@@ -124,6 +125,13 @@ function doctor(claudeBin: string): number {
     detail: gh.status === 0 ? "signed in" : gh.error ? "not installed" : "not signed in",
     fix: "Only needed for agents to open pull requests: install https://cli.github.com, then run gh auth login",
   });
+  const browser = findBrowser();
+  checks.push({
+    ok: browser ? true : "optional",
+    name: "Browser",
+    detail: browser ? path.basename(browser) : "not found",
+    fix: "Agents take screenshots with Chrome, Edge or Chromium: install one, or set SOFTWAREFACTORY_BROWSER to its path",
+  });
 
   process.stdout.write("\n");
   for (const c of checks) {
@@ -208,6 +216,8 @@ async function main(): Promise<void> {
     demo: values.demo,
     prs: values.demo ? new DemoPrClient() : new GhPrClient(),
     prPollMs: values.demo ? 3000 : 60_000,
+    shots: new ShotStore(path.join(home, "shots")),
+    shooter: new BrowserShooter(),
   });
   demo?.attach((t, action, args) => factory.agentAction(t, action, args));
   const token = loadToken(home);

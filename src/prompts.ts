@@ -16,6 +16,13 @@ const BOARD_TOOLS = `You share a board with other agents, through the "board" to
 - card_set_pr records the URL of a pull request you opened for this card.
 Split only when the work is clearly bigger than one focused session, for example separate parts that can be built and tested on their own. Otherwise just do it.`;
 
+const PROOF = `# Show your work
+People judge the card by what they can see, so prove it works:
+- If the card changes anything people look at (a page, a screen, a component, a design, a chart, an email), start it and take screenshots with card_screenshot. Take one at desktop width (1280) and, for pages, one at phone width (390).
+- When you change something that already exists, take a "Before" screenshot first, then "After" ones when you're done.
+- Read every screenshot file it returns and look at it properly. Fix anything that doesn't fit: text cut off or overflowing, overlapping parts, broken layout, missing images, things off-screen on a phone. Then take the final screenshots again.
+- Give each one a caption that says what it shows. For work nobody can see (an API, a script), skip screenshots and paste a short real run of it, like a curl and its reply, in your summary instead.`;
+
 const CANNOT: Record<Capability, string> = {
   edit: "edit or create files",
   run: "run shell commands",
@@ -63,12 +70,13 @@ export function taskPrompt(task: Task, agent: Agent, opts: { boardTools: boolean
         .map((s) => `- ${s.id} ${s.title}: ${s.runs.at(-1)?.summary?.split("\n")[0] ?? "done"}`)
         .join("\n")}\nPut the pieces together, make sure the whole thing works end to end, and summarise.`
     : "";
-  return `${HOUSE_RULES}${tools}${gitText(task, opts.subtasksDone)}${persona(agent)}\n\n${cardText(task)}${integrate}`;
+  const proof = opts.boardTools ? `\n\n${PROOF}` : "";
+  return `${HOUSE_RULES}${tools}${proof}${gitText(task, opts.subtasksDone)}${persona(agent)}\n\n${cardText(task)}${integrate}`;
 }
 
 /** The prompt for a run that continues an earlier build session after review. */
 export function feedbackPrompt(task: Task): string {
-  return `# Card ${task.id}: ${task.title}\n\nYour work on this card was sent back with these notes. Address every point, re-run the tests, and finish with an updated summary.\n\n${task.feedback ?? ""}`;
+  return `# Card ${task.id}: ${task.title}\n\nYour work on this card was sent back with these notes. Address every point, re-run the tests, take fresh screenshots with card_screenshot if anything people see changed, and finish with an updated summary.\n\n${task.feedback ?? ""}`;
 }
 
 export function reviewPrompt(task: Task, agent: Agent, builder: Agent | undefined): string {
@@ -82,6 +90,7 @@ export function reviewPrompt(task: Task, agent: Agent, builder: Agent | undefine
 ${builder ? builder.name : "Another agent"} finished the card below in the current folder. Review their work:
 - Read the card, then the code. If it is a git repository, look at the diff and history.
 - Run it and run the tests. Check that it does what the card asks.
+- Look at the screenshots on the card (card_get lists their files: Read them). Check that everything fits and looks right. If the card changes something people see and has no screenshots, take your own with card_screenshot, and ask the builder for them.
 - Do not rewrite the work yourself. Small fixes are not your job; describe them instead.
 
 Then decide, by calling exactly one board tool:
